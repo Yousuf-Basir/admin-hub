@@ -10,10 +10,9 @@
 
 ## Next
 
-- Owner spot-checks the Vault, then delete eNote (PM2 `encrypted-notes`, nginx vhost, DNS `enote.yousufbasir.com`,
-  `/root/projects/encrypted-notes` with its data) and update memory/skills.
+- (done 2026-12-08) eNote deleted: PM2, nginx, DNS, all four folders, Hermes trusted dir; skills now point to the Vault.
 - Encrypted scheduled Vault backup (off-server).
-- Link Media cleanup from the dashboard.
+- (done) Media cleanup + Disk usage settings links on the home dashboard.
 
 ## Future modules
 

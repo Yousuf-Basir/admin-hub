@@ -50,6 +50,8 @@ test('dashboard follows the settings: slices, colours and network interface', ()
   assert.ok(d.panels[2].targets.every((t) => t.expr.includes('device="ens3"')));
   assert.equal(d.panels[2].fieldConfig.defaults.max, 100e6);
   assert.equal(d.uid, 'system-storage');
+  assert.deepEqual(d.links.map((l) => [l.title, l.url]), [['Media cleanup', '/a/yousufbasir-mediacleanup-app'], ['Disk usage settings', '/a/yousufbasir-diskusage-app']]);
+  assert.equal(pie.links[0].title, 'Media cleanup');
 });
 
 function caller(handler, token) {

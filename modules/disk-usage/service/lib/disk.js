@@ -138,5 +138,9 @@ export function dashboard(settings, base) {
     ...settings.categories.map((c) => `${c.name} = ${c.paths.join(', ')}.`),
     `Hardlinked files count once. Other = remaining used space plus change since the last scan. Category sizes refresh every ${settings.scanMinutes} minutes; Free space is live.`,
   ].join(' ');
+  // Shortcuts to the pages that act on what this dashboard shows (top bar and the donut's link menu).
+  const link = (title, url, icon) => ({ title, url, icon, type: 'link', asDropdown: false, includeVars: false, keepTime: false, targetBlank: false, tooltip: '', tags: [] });
+  d.links = [link('Media cleanup', '/a/yousufbasir-mediacleanup-app', 'external link'), link('Disk usage settings', '/a/yousufbasir-diskusage-app', 'dashboard')];
+  pie.links = [{ title: 'Media cleanup', url: '/a/yousufbasir-mediacleanup-app' }, { title: 'Disk usage settings', url: '/a/yousufbasir-diskusage-app' }];
   return d;
 }
