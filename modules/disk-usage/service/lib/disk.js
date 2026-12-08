@@ -1,0 +1,142 @@
+// Disk usage settings, scanning, metrics and the generated home dashboard.
+import * as fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const COLOR = /^#[0-9a-f]{6}$/i;
+export const DEFAULTS = {
+  categories: [
+    { name: 'Docker data', color: '#3b82f6', paths: ['/var/lib/docker', '/var/lib/containerd'] },
+  ],
+  otherColor: '#eab308',
+  freeColor: '#ffffff',
+  scanMinutes: 30,
+  network: { interface: 'eth0', speedMbps: 1000 },
+};
+
+const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+
+export function validate(input) {
+  const s = { ...structuredClone(DEFAULTS), ...input, network: { ...DEFAULTS.network, ...input.network } };
+  if (!Array.isArray(s.categories) || s.categories.length > 12) throw bad('Up to 12 categories');
+  const names = new Set(), seen = new Map();
+  s.categories = s.categories.map((c) => {
+    const name = String(c?.name ?? '').trim();
+    if (!name || name.length > 40 || /["\\\n]/.test(name)) throw bad('Each category needs a name (up to 40 characters, no quotes)');
+    if (['other', 'free space'].includes(name.toLowerCase())) throw bad(`"${name}" is reserved`);
+    if (names.has(name.toLowerCase())) throw bad(`Duplicate category "${name}"`);
+    names.add(name.toLowerCase());
+    const color = String(c.color ?? '').trim();
+    if (!COLOR.test(color)) throw bad(`${name}: colour must look like #22c55e`);
+    const paths = [...new Set((Array.isArray(c.paths) ? c.paths : []).map((p) => path.posix.normalize(String(p).trim()).replace(/\/+$/, '') || '/').filter((p) => p !== '.'))];
+    if (!paths.length || paths.length > 20) throw bad(`${name}: add 1 to 20 folders`);
+    for (const p of paths) {
+      if (!p.startsWith('/') || p === '/') throw bad(`${name}: "${p}" must be an absolute folder other than /`);
+      for (const [q, other] of seen) {
+        if (p === q || p.startsWith(q + '/') || q.startsWith(p + '/')) throw bad(`"${p}" (${name}) overlaps "${q}" (${other}); a folder can only be counted once`);
+      }
+      seen.set(p, name);
+    }
+    return { name, color: color.toLowerCase(), paths };
+  });
+  for (const k of ['otherColor', 'freeColor']) if (!COLOR.test(s[k])) throw bad('Colours must look like #22c55e');
+  s.scanMinutes = Number(s.scanMinutes);
+  if (!Number.isInteger(s.scanMinutes) || s.scanMinutes < 5 || s.scanMinutes > 1440) throw bad('Scan every 5 to 1440 minutes');
+  s.network.interface = String(s.network.interface ?? '').trim();
+  if (!/^[A-Za-z0-9._:-]{1,32}$/.test(s.network.interface)) throw bad('Network interface name looks wrong (e.g. eth0, ens3)');
+  s.network.speedMbps = Number(s.network.speedMbps);
+  if (!(s.network.speedMbps > 0 && s.network.speedMbps <= 400000)) throw bad('Network speed must be in Mbps, e.g. 1000');
+  return { categories: s.categories, otherColor: s.otherColor.toLowerCase(), freeColor: s.freeColor.toLowerCase(), scanMinutes: s.scanMinutes, network: s.network };
+}
+
+export function createSettings(file) {
+  let current;
+  return {
+    get() {
+      if (!current) {
+        try { current = validate(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (e) { if (e.code !== 'ENOENT') throw e; current = validate({}); }
+      }
+      return current;
+    },
+    save(input) {
+      const s = validate(input);
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(s, null, 2), { mode: 0o600 });
+      fs.renameSync(`${file}.tmp`, file);
+      current = s;
+      return s;
+    },
+  };
+}
+
+// One `du` over every folder (inside hostRoot), so files hardlinked between
+// folders count once. -x keeps it on each folder's own filesystem.
+export function scan(settings, { hostRoot = '/host', du = 'du' } = {}) {
+  const byPath = new Map();
+  const missing = [];
+  for (const c of settings.categories) for (const p of c.paths) {
+    if (fs.existsSync(path.join(hostRoot, p))) byPath.set(path.join(hostRoot, p), c.name); else missing.push(p);
+  }
+  const started = Date.now();
+  if (!byPath.size) return Promise.resolve({ sizes: Object.fromEntries(settings.categories.map((c) => [c.name, 0])), missing, at: started, durationMs: 0 });
+  return new Promise((resolve, reject) => {
+    const child = spawn('nice', ['-n', '19', du, '-x', '-B1', '-s', '--null', ...byPath.keys()], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const sizes = Object.fromEntries(settings.categories.map((c) => [c.name, 0]));
+      for (const rec of out.split('\0')) {
+        const tab = rec.indexOf('\t');
+        if (tab < 0) continue;
+        const name = byPath.get(rec.slice(tab + 1));
+        if (name !== undefined) sizes[name] += Number(rec.slice(0, tab));
+      }
+      // du exits 1 when some files vanish or cannot be read mid-scan; keep the totals but report it.
+      if (code !== 0 && !out) return reject(new Error(`du failed: ${err.trim().split('\n').at(-1) ?? code}`));
+      resolve({ sizes, missing, at: started, durationMs: Date.now() - started, warnings: code !== 0 ? err.trim().split('\n').slice(-3) : [] });
+    });
+  });
+}
+
+export function metrics(result) {
+  if (!result) return '';
+  const esc = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return [
+    '# HELP host_disk_category_allocated_bytes Allocated bytes by category (Disk usage settings).',
+    '# TYPE host_disk_category_allocated_bytes gauge',
+    ...Object.entries(result.sizes).map(([n, b]) => `host_disk_category_allocated_bytes{category="${esc(n)}"} ${b}`),
+    '# HELP host_disk_scan_timestamp_seconds Unix time of the last successful category scan.',
+    '# TYPE host_disk_scan_timestamp_seconds gauge',
+    `host_disk_scan_timestamp_seconds ${Math.floor(result.at / 1000)}`,
+    '',
+  ].join('\n');
+}
+
+// Home dashboard: CPU/RAM/network gauges + a donut with one slice per category, Other and Free.
+export function dashboard(settings, base) {
+  const d = structuredClone(base);
+  const mbps = settings.network.speedMbps * 1e6;
+  const net = d.panels[2];
+  net.targets = net.targets.map((t) => ({ ...t, expr: t.expr.replace('$IFACE', settings.network.interface) }));
+  net.title = `Network (${settings.network.interface})`;
+  Object.assign(net.fieldConfig.defaults, { max: mbps });
+  net.fieldConfig.defaults.thresholds.steps = [{ color: 'green', value: null }, { color: '#EAB839', value: 0.7 * mbps }, { color: 'red', value: 0.9 * mbps }];
+  const pie = d.panels[3];
+  const fs_ = 'job="node",mountpoint="/"';
+  const q = (refId, expr, legend) => ({ refId, datasource: { type: 'prometheus', uid: 'prometheus' }, expr, legendFormat: legend, instant: true, range: false });
+  const ref = (i) => String.fromCharCode(65 + i);
+  pie.targets = [
+    ...settings.categories.map((c, i) => q(ref(i), `sum(host_disk_category_allocated_bytes{category="${c.name}"})`, c.name)),
+    q(ref(settings.categories.length), `clamp_min(sum(node_filesystem_size_bytes{${fs_}} - node_filesystem_free_bytes{${fs_}}) - sum(host_disk_category_allocated_bytes or vector(0)), 0)`, 'Other'),
+    q(ref(settings.categories.length + 1), `sum(node_filesystem_avail_bytes{${fs_}})`, 'Free space'),
+  ];
+  const color = (name, c) => ({ matcher: { id: 'byName', options: name }, properties: [{ id: 'color', value: { mode: 'fixed', fixedColor: c } }] });
+  pie.fieldConfig.overrides = [...settings.categories.map((c) => color(c.name, c.color)), color('Other', settings.otherColor), color('Free space', settings.freeColor)];
+  pie.description = [
+    'Root filesystem, matching df. Categories (Disk usage → Settings):',
+    ...settings.categories.map((c) => `${c.name} = ${c.paths.join(', ')}.`),
+    `Hardlinked files count once. Other = remaining used space plus change since the last scan. Category sizes refresh every ${settings.scanMinutes} minutes; Free space is live.`,
+  ].join(' ');
+  return d;
+}

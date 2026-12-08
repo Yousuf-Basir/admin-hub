@@ -1,0 +1,7 @@
+{
+  "id": "example",
+  "name": "Example",
+  "plugin": "yousufbasir-example-app",
+  "uid": 1000,
+  "gid": 1000
+}

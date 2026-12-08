@@ -1,0 +1,11 @@
+{
+  "id": "disk-usage",
+  "name": "Disk usage",
+  "plugin": "yousufbasir-diskusage-app",
+  "uid": 0,
+  "gid": 0,
+  "dashboardsWritable": true,
+  "metrics": {
+    "target": "disk-usage:3044"
+  }
+}

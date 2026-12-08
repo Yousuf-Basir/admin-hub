@@ -1,0 +1,22 @@
+{
+  "id": "vault",
+  "name": "Vault",
+  "plugin": "yousufbasir-vault-app",
+  "uid": 0,
+  "secrets": [
+    {
+      "file": "vault_key",
+      "kind": "base64_32",
+      "uid": 0,
+      "gid": 0,
+      "mode": "400"
+    },
+    {
+      "file": "vault_ai_token",
+      "kind": "empty",
+      "uid": 0,
+      "gid": 0,
+      "mode": "400"
+    }
+  ]
+}

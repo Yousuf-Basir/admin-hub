@@ -1,0 +1,50 @@
+{
+  "type": "app",
+  "name": "Media cleanup",
+  "id": "yousufbasir-mediacleanup-app",
+  "info": {
+    "description": "Find and delete movies and series everywhere in the media stack: qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk.",
+    "author": {
+      "name": "Yousuf Basir"
+    },
+    "keywords": [
+      "media",
+      "cleanup",
+      "disk"
+    ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "1.0.0",
+    "updated": "2026-12-08"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Media cleanup",
+      "path": "/a/yousufbasir-mediacleanup-app",
+      "role": "Admin",
+      "action": "plugins.app:access",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "routes": [
+    {
+      "path": "api/*",
+      "url": "http://media-cleanup:3041/api",
+      "reqRole": "Admin",
+      "headers": [
+        {
+          "name": "X-Cleanup-Token",
+          "content": "{{ .SecureJsonData.serviceToken }}"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}

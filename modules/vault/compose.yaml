@@ -1,0 +1,33 @@
+# Vault: encrypted credential store. Page in Grafana, MCP server for Hermes on the host.
+services:
+  vault:
+    image: node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+    restart: unless-stopped
+    # Root inside the container only to own the root-only vault files; no capabilities.
+    user: '0:0'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    working_dir: /app
+    command: ['node', 'server.js']
+    environment:
+      HOST: 0.0.0.0
+      PORT: '3043'
+      VAULT_DB: /data/vault.sqlite
+      VAULT_KEY_FILE: /run/hub-secrets/vault_key
+      TOKEN_FILE: /run/hub-secrets/modules/vault.token
+      # Optional AI formatting of pasted notes (OpenAI-compatible chat API);
+      # put its bearer token in secrets/vault_ai_token.
+      CODEX_URL: ${VAULT_AI_URL:-}
+      CODEX_MODEL: ${VAULT_AI_MODEL:-gpt-6-luna}
+      CODEX_TOKEN_FILE: /run/hub-secrets/vault_ai_token
+    volumes:
+      - ./service:/app:ro
+      - ../../data/vault:/data
+      - ../../secrets:/run/hub-secrets:ro
+    logging:
+      driver: json-file
+      options: { max-size: '5m', max-file: '2' }

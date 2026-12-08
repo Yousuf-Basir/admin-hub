@@ -1,0 +1,7 @@
+/.env
+/compose.override.yaml
+/data/*
+!/data/.gitkeep
+/secrets/*
+!/secrets/.gitkeep
+node_modules/

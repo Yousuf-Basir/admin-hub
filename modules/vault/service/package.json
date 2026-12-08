@@ -1,0 +1,9 @@
+{
+  "name": "grafana-vault",
+  "private": true,
+  "type": "module",
+  "description": "Encrypted SQLite credential vault: Grafana page API and Hermes MCP server",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

@@ -1,0 +1,17 @@
+groups:
+  - name: host
+    rules:
+      - alert: NodeMetricsUnavailable
+        expr: up{job="node"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Node Exporter is unreachable from Prometheus
+      - alert: RootFilesystemRunningLow
+        expr: node_filesystem_avail_bytes{job="node",mountpoint="/"} < 5 * 1024^3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Root filesystem has less than 5 GiB available

@@ -1,0 +1,100 @@
+# Admin hub
+
+Self-hosted admin home: Grafana with system monitoring plus self-built app pages (modules), packaged
+as one Docker Compose project. `docker compose up -d` on a fresh machine gives Grafana, the home
+dashboard, an empty Vault, Media cleanup and Disk usage, with all secrets created automatically.
+
+## Quick start (any Linux machine with Docker)
+
+```sh
+git clone git@github.com:Yousuf-Basir/admin-hub.git && cd admin-hub
+cp .env.example .env        # optional: domain, ports, media folder, sign-in
+docker compose up -d
+```
+
+Open http://localhost:3040 and sign in as `admin` with the password in `secrets/grafana_admin_password`.
+Then set up the modules from their pages (Media cleanup → Settings, Disk usage).
+
+## Layout
+
+```
+compose.yaml            includes core + each module
+.env.example            every machine setting, all optional
+compose.override.yaml   (not in git) machine-specific wiring, e.g. extra Docker networks
+core/                   init (secrets + generated config), Grafana, Prometheus, Node Exporter, Pocket ID
+modules/<id>/           module.json, compose.yaml, service/ (Node backend), plugin/ (Grafana page)
+templates/module/       starting point for a new module (see its README)
+data/  secrets/         created on first start, never in git
+```
+
+| Module | Page | Service | What it does |
+| --- | --- | --- | --- |
+| `disk-usage` | Disk usage | `disk-usage:3044` | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
+| `media-cleanup` | Media cleanup | `media-cleanup:3041` | Find and delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk; Settings tab for folders and app keys |
+| `vault` | Vault | `vault:3043` | Encrypted credential store; optional AI formatting of pasted notes; MCP server for Hermes |
+
+How the pieces connect: each page is a no-build Grafana app plugin. Grafana passes the page's requests
+to the module's service over the hub's Docker network (Admin users only) and adds the module's token from
+`secrets/modules/<id>.token`. Services publish no ports. The `init` service runs before everything else:
+it creates missing secrets and data folders and generates Grafana and Prometheus config for whatever is in
+`modules/`. Grafana's own database is SQLite in `data/grafana/`.
+
+## Modules
+
+- Add a module: copy `templates/module` to `modules/<id>`, follow its README, add its compose file to
+  `include:` in `compose.yaml`, then `docker compose up -d`.
+- Remove a module: delete its `include:` line and its folder (its `data/<id>` stays until you delete it).
+- After editing a page's `module.js`, bump `info.version` in its `plugin.json`, then `docker compose restart grafana`.
+- Tests: `cd modules/<id>/service && node --test test/*.test.js` (Node 22.5+; temporary folders only).
+
+## Vault
+
+Encrypted SQLite store `data/vault/vault.sqlite`; values are AES-256-GCM per entry under `secrets/vault_key`.
+**Back up both together**, wrapped in a passphrase (`tar czf - data/vault secrets/vault_key modules/vault/service | gpg -c > vault-backup.tgz.gpg`).
+To read a backup anywhere with Node 22.5+:
+
+```sh
+node -e 'import("./modules/vault/service/lib/store.js").then(({openVault,loadKey})=>{const v=openVault({file:"data/vault/vault.sqlite",key:loadKey("secrets/vault_key")});for(const e of v.search(""))console.log(JSON.stringify(v.get(e.id),null,1))})'
+```
+
+- Hermes MCP (on the host): `hermes mcp add vault --command /usr/bin/node --args <repo>/modules/vault/service/mcp.js`.
+  Tools: search (metadata only), get, add, update (fields replace the whole list), delete. Audit actor `hermes-agent`.
+- AI formatting: set `VAULT_AI_URL`/`VAULT_AI_MODEL` in `.env` and the bearer token in `secrets/vault_ai_token`
+  (an OpenAI-compatible chat API). The pasted text, secrets included, is sent to that API. Hidden when not set.
+- Audit: `SELECT * FROM audit ORDER BY rowid DESC` in the vault database (actions and titles only).
+
+## Media cleanup
+
+Mounts `MEDIA_DIR` (default `/srv/media-data`) read-write at `/media`, running as `MEDIA_UID`. In Settings choose
+the folders that hold media (only files inside them can be deleted), the path the media apps use for the same
+folder (e.g. `/data`), and each app's address and key (empty address = app not used). The service must reach the
+apps: put it on their Docker network in `compose.override.yaml` and use names like `http://radarr:7878`.
+Deletions are logged to `data/media-cleanup/deletions.jsonl` and trigger a Disk usage rescan.
+
+## Passkey sign-in (optional)
+
+1. `.env`: `COMPOSE_PROFILES=sso`, `POCKET_ID_URL=https://id.example.com`; serve Pocket ID (`127.0.0.1:1411`)
+   and Grafana (`127.0.0.1:3040`) behind HTTPS (examples in `core/deploy/`).
+2. Create the admin in Pocket ID (`/setup`), a group `grafana-admins`, and an OIDC client `grafana`
+   (PKCE, callback `<grafana>/login/generic_oauth`, logout callback `<grafana>/login`, allowed group `grafana-admins`).
+3. Put the client secret in `secrets/grafana_oauth_client_secret`, set `SSO_ENABLED=true`, `docker compose up -d`.
+
+The local `admin` password still works; on this server nginx blocks it from the internet (`core/deploy/nginx.conf`).
+One-time Pocket ID login link: `docker compose exec pocket-id /app/pocket-id one-time-access-token <user>` (do not share it).
+
+## macOS / other machines
+
+Linux runs everything as is. On macOS (Docker Desktop), host metrics and the `/` mount do not work:
+set `NODE_EXPORTER=false` and in `compose.override.yaml` give `node-exporter` and `disk-usage` `profiles: [off]`
+(or run `node_exporter` natively). Vault and Media cleanup work unchanged. Pick a free `HUB_SUBNET` if the default is taken.
+
+## Operate
+
+```sh
+docker compose ps                 # status
+docker compose logs -f <service>
+docker compose pull && docker compose up -d
+```
+
+Ports on the host, loopback only: 3040 Grafana, 9090 Prometheus, 1411 Pocket ID (sso profile);
+Node Exporter listens on the hub network gateway (`HUB_GATEWAY:9100`), unreachable from outside.

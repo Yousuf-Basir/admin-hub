@@ -1,0 +1,7 @@
+{
+  "id": "media-cleanup",
+  "name": "Media cleanup",
+  "plugin": "yousufbasir-mediacleanup-app",
+  "uid": 1000,
+  "gid": 1000
+}

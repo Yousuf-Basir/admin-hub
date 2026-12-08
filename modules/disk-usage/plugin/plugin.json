@@ -1,0 +1,49 @@
+{
+  "type": "app",
+  "name": "Disk usage",
+  "id": "yousufbasir-diskusage-app",
+  "info": {
+    "description": "Settings for the disk usage chart on the home dashboard: categories, colours and folders.",
+    "author": {
+      "name": "Yousuf Basir"
+    },
+    "keywords": [
+      "disk",
+      "storage"
+    ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "1.0.0",
+    "updated": "2026-12-08"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Disk usage",
+      "path": "/a/yousufbasir-diskusage-app",
+      "role": "Admin",
+      "action": "plugins.app:access",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "routes": [
+    {
+      "path": "api/*",
+      "url": "http://disk-usage:3044/api",
+      "reqRole": "Admin",
+      "headers": [
+        {
+          "name": "X-Module-Token",
+          "content": "{{ .SecureJsonData.serviceToken }}"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}

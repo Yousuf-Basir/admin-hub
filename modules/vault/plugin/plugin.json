@@ -1,0 +1,50 @@
+{
+  "type": "app",
+  "name": "Vault",
+  "id": "yousufbasir-vault-app",
+  "info": {
+    "description": "Encrypted credential vault: search, view, add, edit and delete secrets.",
+    "author": {
+      "name": "Yousuf Basir"
+    },
+    "keywords": [
+      "vault",
+      "secrets",
+      "credentials"
+    ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "2.0.0",
+    "updated": "2026-12-08"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Vault",
+      "path": "/a/yousufbasir-vault-app",
+      "role": "Admin",
+      "action": "plugins.app:access",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "routes": [
+    {
+      "path": "api/*",
+      "url": "http://vault:3043/api",
+      "reqRole": "Admin",
+      "headers": [
+        {
+          "name": "X-Vault-Token",
+          "content": "{{ .SecureJsonData.serviceToken }}"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}

@@ -1,0 +1,10 @@
+groups:
+  - name: disk-usage
+    rules:
+      - alert: DiskCategoryScanStale
+        expr: (time() - host_disk_scan_timestamp_seconds > 5400) or absent(host_disk_scan_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: No fresh disk category scan in the last 90 minutes

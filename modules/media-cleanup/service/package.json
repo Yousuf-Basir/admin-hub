@@ -1,0 +1,11 @@
+{
+  "name": "media-cleanup",
+  "private": true,
+  "type": "module",
+  "description": "Backend for the Grafana Media cleanup app: inventories and deletes media across the media stack.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=24" }
+}

@@ -1,0 +1,45 @@
+{
+  "type": "app",
+  "name": "Example",
+  "id": "yousufbasir-example-app",
+  "info": {
+    "description": "Example module page.",
+    "author": {
+      "name": "Yousuf Basir"
+    },
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "0.1.0",
+    "updated": "2026-12-08"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Example",
+      "path": "/a/yousufbasir-example-app",
+      "role": "Admin",
+      "action": "plugins.app:access",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "routes": [
+    {
+      "path": "api/*",
+      "url": "http://example:3050/api",
+      "reqRole": "Admin",
+      "headers": [
+        {
+          "name": "X-Module-Token",
+          "content": "{{ .SecureJsonData.serviceToken }}"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}
