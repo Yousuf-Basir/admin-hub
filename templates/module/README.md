@@ -11,7 +11,8 @@ and run `docker compose up -d`. Folders starting with `_` are ignored.
   optional `secrets` (`[{ "file", "kind": "hex32|base64_32|password|empty", "uid", "gid", "mode" }]`,
   created once in `secrets/`), optional `metrics` (`{ "target": "<service>:<port>", "path" }`, scraped
   by Prometheus), optional `dashboardsWritable` (gets `data/runtime/dashboards/<id>/`, shown in Grafana).
-  Optional `prometheus-rules.yml` is loaded as alert rules.
+  Optional `prometheus-rules.yml` is loaded as alert rules. One invalid rules file stops Prometheus from
+  starting, so check it first: `docker run --rm --entrypoint promtool -v $PWD/modules/<id>/prometheus-rules.yml:/r.yml:ro prom/prometheus check rules /r.yml`.
 - `compose.yaml`: the module's service(s). Depend on `init`, join the default network, do not publish
   ports, run read-only with `cap_drop: [ALL]`. Mount `./service` read-only, `../../data/<id>` for state
   and `../../secrets` read-only at `/run/hub-secrets`.

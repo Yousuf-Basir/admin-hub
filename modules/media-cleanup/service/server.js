@@ -4,6 +4,7 @@ import path from 'node:path';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
 import { createFsGuard } from './lib/fsguard.js';
 import { createUpstream } from './lib/upstream.js';
+import { createDownloads, downloadMetrics } from './lib/downloads.js';
 import { loadSources, buildInventory, publicItem } from './lib/inventory.js';
 import { itemDetail, makePlan } from './lib/plan.js';
 import { executePlan } from './lib/execute.js';
@@ -20,6 +21,7 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
   const jobs = new Map();
   let running = null;
   let loading = null;
+  let dl = up?.has ? createDownloads(up) : null;
 
   // One inventory load at a time; concurrent requests share it.
   const inventory = () => (loading ??= loadSources(up).then((src) => buildInventory(src, fsg)).finally(() => { loading = null; }));
@@ -83,6 +85,13 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
 
   const handler = async function handler(req, res) {
     try {
+      // Internal: Prometheus scrape on the hub network (never published).
+      if (req.method === 'GET' && req.url === '/metrics') {
+        let text = '';
+        if (dl && up.has('qb')) text = await dl.list().then(downloadMetrics, (e) => { log.error?.(`metrics: ${e.message}`); return ''; });
+        res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4' });
+        return res.end(text);
+      }
       const given = Buffer.from(String(req.headers['x-cleanup-token'] ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) return send(res, 401, { error: 'Not authorised' });
       const url = new URL(req.url, 'http://local');
@@ -96,6 +105,7 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
           if (running) return send(res, 409, { error: 'Wait for the running deletion to finish' });
           const view = settings.save(await readJson(req));
           ({ fsg, up } = rebuild());
+          dl = createDownloads(up);
           plans.clear();
           log.info?.(`settings changed by ${user}`);
           return send(res, 200, { settings: view });
@@ -110,6 +120,22 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
         let entries = [];
         try { entries = await fs.readdir(abs, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
         return send(res, 200, { path: rel, folders: entries.filter((d) => d.isDirectory()).map((d) => d.name).sort() });
+      }
+      if (route === '/api/downloads' && req.method === 'GET') {
+        if (!dl) return send(res, 409, { error: 'Downloads are not available' });
+        return send(res, 200, await dl.list());
+      }
+      let dm = route.match(/^\/api\/downloads\/([0-9a-f]+)\/(pause|resume|remove)$/);
+      if (req.method === 'POST' && dm && dl) {
+        const body = await readJson(req);
+        const deleteFiles = body.deleteFiles === true;
+        const t = await dl.act(dm[1], dm[2], { deleteFiles });
+        if (dm[2] === 'remove') {
+          await audit({ user, download: t.name, action: deleteFiles ? 'remove download and files' : 'remove download (files kept)', savePath: t.savePath, bytes: deleteFiles ? t.size : 0 });
+          if (deleteFiles) Promise.resolve(afterDelete?.()).catch(() => {});
+        }
+        log.info?.(`${dm[2]} download "${t.name}" by ${user}`);
+        return send(res, 200, { ok: true });
       }
       if (req.method === 'GET' && route === '/api/items') {
         if (settings && !settings.get().roots.length) return send(res, 200, { items: [], running: null, needsSetup: true });

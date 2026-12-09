@@ -49,6 +49,16 @@ it creates missing secrets and data folders and generates Grafana and Prometheus
 - After editing a page's `module.js`, bump `info.version` in its `plugin.json`, then `docker compose restart grafana`.
 - Tests: `cd modules/<id>/service && node --test test/*.test.js` (Node 22.5+; temporary folders only).
 
+## Downloads (Media cleanup → Downloads)
+
+qBittorrent downloads with progress, speed, ETA, seeds/peers and totals, refreshed every 3 s; uses the
+qBittorrent/Radarr/Sonarr connections from Media cleanup → Settings. Downloading and importing are separate:
+a finished download managed by Radarr/Sonarr (by its qBittorrent category) shows Imported, Importing, Waiting
+to import, Import blocked (with Radarr/Sonarr's reason), Import failed or Not imported; other downloads show
+"Not from Radarr/Sonarr". Pause/resume (qBittorrent 4 and 5), remove with or without its files (asks first;
+recorded in `data/media-cleanup/deletions.jsonl`). Alerts: stalled 6 h, qBittorrent error 15 min, finished but
+not imported 2 h.
+
 ## Hosted apps
 
 **Sites.** Reads `server_name` and `proxy_pass` from `${NGINX_DIR:-/etc/nginx}` (`sites-enabled/`, `conf.d/*.conf`;

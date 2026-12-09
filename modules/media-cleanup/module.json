@@ -3,5 +3,8 @@
   "name": "Media cleanup",
   "plugin": "yousufbasir-mediacleanup-app",
   "uid": 1000,
-  "gid": 1000
+  "gid": 1000,
+  "metrics": {
+    "target": "media-cleanup:3041"
+  }
 }

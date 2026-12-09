@@ -327,12 +327,88 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
         h(ui.Button, { variant: 'secondary', icon: 'plug', onClick: test }, 'Test connections')));
   }
 
+  // Downloads: qBittorrent progress and whether Radarr/Sonarr imported each finished download.
+  var PHASE = { downloading: 'Downloading', 'getting info': 'Getting info', stalled: 'Stalled', queued: 'Queued', checking: 'Checking', moving: 'Moving', seeding: 'Seeding', complete: 'Complete', paused: 'Paused', error: 'Error', unknown: 'Unknown' };
+  var IMPORT = { imported: ['Imported', 'green'], importing: ['Importing', 'blue'], waiting: ['Waiting to import', 'blue'], blocked: ['Import blocked', 'orange'], failed: ['Import failed', 'red'], 'not imported': ['Not imported', 'orange'] };
+  function speed(b) { return bytes(b) + '/s'; }
+  function eta(s) { if (s == null) return null; if (s < 60) return s + ' s'; if (s < 3600) return Math.round(s / 60) + ' min'; if (s < 86400) return Math.floor(s / 3600) + ' h ' + Math.round((s % 3600) / 60) + ' min'; return Math.round(s / 86400) + ' days'; }
+
+  function Downloads(props) {
+    var st = props.st, theme = currentTheme;
+    var _d = useState(null), d = _d[0], setD = _d[1];
+    var _e = useState(null), err = _e[0], setErr = _e[1];
+    var _f = useState('all'), filter = _f[0], setFilter = _f[1];
+    var _c = useState(null), confirm = _c[0], setConfirm = _c[1];
+    var _w = useState(null), working = _w[0], setWorking = _w[1];
+    var _m = useState(null), msg = _m[0], setMsg = _m[1];
+    function load() { return call('GET', '/downloads').then(function (r) { setD(r); setErr(null); }, function (e) { setErr(e.message); }); }
+    // Refresh every 3 s while the tab is visible.
+    useEffect(function () { load(); var t = setInterval(function () { if (!document.hidden) load(); }, 3000); return function () { clearInterval(t); }; }, []);
+    function act(i, action, deleteFiles) {
+      setConfirm(null); setWorking(i.hash); setMsg(null);
+      call('POST', '/downloads/' + i.hash + '/' + action, { deleteFiles: Boolean(deleteFiles) })
+        .then(function () { if (action === 'remove') setMsg({ severity: 'success', title: 'Removed ' + i.name + (deleteFiles ? ' and its files' : '') }); return load(); },
+          function (e) { setMsg({ severity: 'error', title: e.message }); })
+        .finally(function () { setWorking(null); });
+    }
+    if (err && !d) return h(ui.Alert, { severity: /not set up/.test(err) ? 'info' : 'error', title: err });
+    if (!d) return h(ui.LoadingPlaceholder, { text: 'Reading qBittorrent…' });
+    var active = d.items.filter(function (i) { return !i.done; }), finished = d.items.filter(function (i) { return i.done; });
+    // Stuck fetching the file list for 30+ minutes counts too (a fresh magnet sits there briefly).
+    var attention = d.items.filter(function (i) { return i.phase === 'error' || i.phase === 'stalled' || (i.phase === 'getting info' && Date.now() - Date.parse(i.addedAt) > 1800000) || (i.import && ['blocked', 'failed', 'not imported'].indexOf(i.import.state) >= 0); });
+    var shown = filter === 'active' ? active : filter === 'finished' ? finished : filter === 'attention' ? attention : d.items;
+    var bar = function (i) {
+      var colour = i.phase === 'error' ? theme.colors.error.main : i.done ? theme.colors.success.main : i.phase === 'stalled' || i.stopped ? theme.colors.warning.main : theme.colors.primary.main;
+      return h('div', { role: 'progressbar', 'aria-valuenow': Math.round(i.progress * 100), 'aria-valuemin': 0, 'aria-valuemax': 100, style: { height: 6, borderRadius: 3, background: theme.colors.background.secondary, overflow: 'hidden', marginTop: 6 } },
+        h('div', { style: { width: (i.progress * 100).toFixed(1) + '%', height: '100%', background: colour } }));
+    };
+    return h('div', null,
+      msg ? h(ui.Alert, { severity: msg.severity, title: msg.title, onRemove: function () { setMsg(null); } }) : null,
+      err ? h(ui.Alert, { severity: 'warning', title: 'Last refresh failed: ' + err }) : null,
+      d.warnings.length ? h(ui.Alert, { severity: 'warning', title: 'Import status may be incomplete' }, d.warnings.join(' · ')) : null,
+      h('div', { style: st.bar },
+        h('span', null, h(ui.Icon, { name: 'arrow-down' }), ' ', speed(d.transfer.down), '   ', h(ui.Icon, { name: 'arrow-up' }), ' ', speed(d.transfer.up)),
+        h('span', { style: { color: theme.colors.text.secondary } }, active.length + ' downloading · ' + finished.length + ' finished' + (d.transfer.connection !== 'connected' ? ' · qBittorrent ' + d.transfer.connection : '')),
+        h('span', { style: { flex: 1 } }),
+        h(ui.RadioButtonGroup, { size: 'sm', value: filter, onChange: setFilter, options: [{ label: 'All', value: 'all' }, { label: 'Downloading', value: 'active' }, { label: 'Finished', value: 'finished' }, { label: 'Needs attention' + (attention.length ? ' (' + attention.length + ')' : ''), value: 'attention' }] })),
+      shown.length ? null : h('div', { style: { color: theme.colors.text.secondary, padding: 16 } }, d.items.length ? 'Nothing here.' : 'No downloads in qBittorrent.'),
+      shown.map(function (i) {
+        var imp = i.import && IMPORT[i.import.state];
+        var line = i.done
+          ? [bytes(i.size), i.phase === 'seeding' ? 'seeding ' + speed(i.up) : null, 'ratio ' + i.ratio.toFixed(2), i.completedAt ? 'finished ' + new Date(i.completedAt).toLocaleString() : null]
+          : [Math.floor(i.progress * 100) + '%', bytes(i.downloaded) + ' of ' + bytes(i.size), i.down ? speed(i.down) : null, eta(i.eta) ? eta(i.eta) + ' left' : null, i.seeds + ' seeds · ' + i.peers + ' peers'];
+        var busy = working === i.hash;
+        return h('div', { key: i.hash, style: Object.assign({}, st.row, { display: 'block', marginBottom: 8 }) },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+            h('strong', { style: { flex: '1 1 260px', minWidth: 0, overflowWrap: 'anywhere' } }, i.name),
+            h(ui.Badge, { text: PHASE[i.phase] || i.phase, color: i.phase === 'error' ? 'red' : i.phase === 'stalled' || i.phase === 'paused' ? 'orange' : i.done ? 'green' : 'blue' }),
+            imp ? h(ui.Badge, { text: imp[0], color: imp[1], tooltip: i.import.message || undefined }) : i.done ? h(ui.Badge, { text: 'Not from Radarr/Sonarr', color: 'purple' }) : null,
+            busy ? h(ui.Spinner, null) : null,
+            i.phase !== 'error' ? (i.stopped
+              ? h(ui.IconButton, { name: 'play', tooltip: 'Resume', disabled: busy, onClick: function () { act(i, 'resume'); } })
+              : h(ui.IconButton, { name: 'pause', tooltip: 'Pause', disabled: busy, onClick: function () { act(i, 'pause'); } })) : null,
+            h(ui.IconButton, { name: 'trash-alt', tooltip: 'Remove', disabled: busy, onClick: function () { setConfirm({ i: i, files: !i.done || !i.import || i.import.state === 'imported' }); } })),
+          i.done ? null : bar(i),
+          h('div', { style: { color: theme.colors.text.secondary, fontSize: theme.typography.bodySmall.fontSize, marginTop: 4 } }, line.filter(Boolean).join(' · ')),
+          i.import && i.import.message ? h('div', { style: { color: theme.colors.warning.text, fontSize: theme.typography.bodySmall.fontSize, marginTop: 2 } }, i.import.message) : null);
+      }),
+      confirm ? h(ui.Modal, { title: 'Remove ' + confirm.i.name + '?', isOpen: true, onDismiss: function () { setConfirm(null); } },
+        h('p', null, 'Removes it from qBittorrent.'),
+        h(ui.Checkbox, { label: 'Also delete the downloaded files (' + bytes(confirm.i.done ? confirm.i.size : confirm.i.downloaded) + ')', value: confirm.files, onChange: function (e) { setConfirm(Object.assign({}, confirm, { files: e.currentTarget.checked })); } }),
+        h('p', { style: { color: theme.colors.text.secondary, marginTop: 8 } },
+          confirm.i.import && confirm.i.import.state === 'imported' ? 'It is already imported: the library copy stays (it is a separate hard link), so deleting these files frees little space.'
+            : confirm.i.import ? 'Not imported yet: deleting the files means Radarr/Sonarr cannot import it, and may search for it again.' : ''),
+        h(ui.Modal.ButtonRow, null,
+          h(ui.Button, { variant: 'secondary', onClick: function () { setConfirm(null); } }, 'Cancel'),
+          h(ui.Button, { variant: 'destructive', onClick: function () { act(confirm.i, 'remove', confirm.files); } }, confirm.files ? 'Remove and delete files' : 'Remove'))) : null);
+  }
+
   function App() {
     var theme = useTheme();
     var st = useMemo(function () { return styles(theme); }, [theme]);
     var _i = useState(null), items = _i[0], setItems = _i[1];
     var _e = useState(null), error = _e[0], setError = _e[1];
-    var _v = useState({ name: 'list' }), view = _v[0], setView = _v[1];
+    var _v = useState(/\/downloads\/?$/.test(window.location.pathname) ? { name: 'downloads' } : { name: 'list' }), view = _v[0], setView = _v[1];
     var _d = useState(null), dialog = _d[0], setDialog = _d[1];
     var _n = useState(false), needsSetup = _n[0], setNeedsSetup = _n[1];
     var load = useCallback(function () {
@@ -343,15 +419,17 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     function remove(requests, after) { setDialog({ requests: requests, after: after, changed: false }); }
     currentTheme = theme;
     var body;
-    if (view.name === 'settings') body = h(Settings, { st: st, saved: function () { setItems(null); load(); } });
+    if (view.name === 'downloads') body = h(Downloads, { st: st });
+    else if (view.name === 'settings') body = h(Settings, { st: st, saved: function () { setItems(null); load(); } });
     else if (view.name === 'detail') body = h(Detail, { st: st, id: view.id, remove: remove, back: function () { setView({ name: 'list' }); } });
     else if (needsSetup) body = h(ui.Alert, { severity: 'info', title: 'Set up Media cleanup first' }, 'Choose your media folders and connect your media apps in Settings.', h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', icon: 'cog', onClick: function () { setView({ name: 'settings' }); } }, 'Open Settings')));
     else if (error) body = h(ui.Alert, { severity: 'error', title: 'Could not read the media stack' }, error, h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', onClick: load }, 'Try again')));
     else if (!items) body = h(ui.LoadingPlaceholder, { text: 'Reading Radarr, Sonarr, qBittorrent, Jellyfin and the disk…' });
     else body = h(List, { st: st, items: items, reload: function () { setItems(null); load(); }, remove: remove, open: function (id) { setView({ name: 'detail', id: id }); } });
-    var tab = view.name === 'settings' ? 'settings' : 'media';
+    var tab = view.name === 'settings' || view.name === 'downloads' ? view.name : 'media';
     var tabs = h(ui.TabsBar, { style: { marginBottom: 16 } },
       h(ui.Tab, { label: 'Media', icon: 'film', active: tab === 'media', onChangeTab: function () { setView({ name: 'list' }); } }),
+      h(ui.Tab, { label: 'Downloads', icon: 'download-alt', active: tab === 'downloads', onChangeTab: function () { setView({ name: 'downloads' }); } }),
       h(ui.Tab, { label: 'Settings', icon: 'cog', active: tab === 'settings', onChangeTab: function () { setView({ name: 'settings' }); } }));
     return h(runtime.PluginPage, null, tabs, body,
       dialog ? h(DeleteDialog, { key: 'dlg', st: st, requests: dialog.requests,

@@ -1,0 +1,24 @@
+groups:
+  - name: media-downloads
+    rules:
+      - alert: DownloadStalled
+        expr: media_download_stalled == 1
+        for: 6h
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Download stalled for 6 hours: {{ $labels.name }}'
+      - alert: DownloadError
+        expr: media_download_error == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'qBittorrent error: {{ $labels.name }}'
+      - alert: DownloadNotImported
+        expr: media_download_not_imported == 1
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Downloaded but not imported into the library for 2 hours: {{ $labels.name }}'

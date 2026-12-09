@@ -45,6 +45,7 @@ export function createUpstream({ settings, timeoutMs = 15000 }) {
     if (options.allow404 && res.status === 404) { await res.body?.cancel(); return null; }
     if (!res.ok) { await res.body?.cancel(); throw new Error(`${NAME[app]} ${options.method ?? 'GET'} ${route.split('?')[0]} failed (HTTP ${res.status})`); }
     const text = await res.text();
+    if (options.text) return text; // qBittorrent answers some calls with plain text ("Ok.", "2.11.4")
     return text ? JSON.parse(text) : null;
   }
 
