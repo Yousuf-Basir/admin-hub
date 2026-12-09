@@ -11,6 +11,8 @@ export const DEFAULTS = {
   roots: [],
   // The path the media apps use for the mounted media folder (e.g. /data in *arr containers).
   appPathPrefix: '/data',
+  // Radarr/Sonarr quality profile used for new downloads from Search.
+  qualityProfile: 'HD-1080p',
   apps: Object.fromEntries(APPS.map((a) => [a, { url: '' }])),
 };
 
@@ -21,6 +23,7 @@ function validate(s) {
   // A root inside another root would make the outer one delete the inner one's media.
   for (const a of s.roots) for (const b of s.roots) if (a !== b && b.startsWith(a + '/')) throw Object.assign(new Error(`"${b}" is inside "${a}"; keep only one of them`), { status: 400 });
   s.appPathPrefix = '/' + String(s.appPathPrefix ?? '/data').trim().replace(/^\/+|\/+$/g, '');
+  s.qualityProfile = String(s.qualityProfile ?? '').trim().slice(0, 60) || DEFAULTS.qualityProfile;
   for (const a of APPS) {
     const url = String(s.apps[a]?.url ?? '').trim();
     if (url && !/^https?:\/\/[^\s/]+/.test(url)) throw Object.assign(new Error(`${a}: address must start with http:// or https://`), { status: 400 });
@@ -45,6 +48,7 @@ export function createSettings(file) {
       return {
         roots: s.roots,
         appPathPrefix: s.appPathPrefix,
+        qualityProfile: s.qualityProfile,
         apps: Object.fromEntries(APPS.map((a) => {
           const { [SECRET[a]]: secret, ...rest } = s.apps[a] ?? {};
           return [a, { ...rest, [SECRET[a] + 'Set']: Boolean(secret) }];
@@ -56,6 +60,7 @@ export function createSettings(file) {
       const s = structuredClone(load());
       if (input.roots !== undefined) s.roots = input.roots;
       if (input.appPathPrefix !== undefined) s.appPathPrefix = input.appPathPrefix;
+      if (input.qualityProfile !== undefined) s.qualityProfile = input.qualityProfile;
       for (const a of APPS) {
         const inApp = input.apps?.[a];
         if (!inApp) continue;

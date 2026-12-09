@@ -49,6 +49,16 @@ it creates missing secrets and data folders and generates Grafana and Prometheus
 - After editing a page's `module.js`, bump `info.version` in its `plugin.json`, then `docker compose restart grafana`.
 - Tests: `cd modules/<id>/service && node --test test/*.test.js` (Node 22.5+; temporary folders only).
 
+## Search (Media Manager → Search)
+
+Search movies and series (Radarr/Sonarr lookup: poster, year, overview, library status). Searching changes nothing.
+Downloads go through Radarr/Sonarr, which send them to qBittorrent and import the result into the library
+(Jellyfin): **Download best <profile>** (Radarr picks; profile set in Settings, default HD-1080p); **Choose a
+release** (every release the indexers return, with Radarr/Sonarr's rejection reasons and one marked Recommended:
+1080p > 720p > 2160p, no remux/disc images, at least ~10 MB per minute, most seeders); series: pick seasons and,
+once the series is in Sonarr, single episodes; or pick a season release. A title is added to Radarr/Sonarr
+unmonitored when you open its releases. Every download is recorded in `data/media-cleanup/deletions.jsonl`.
+
 ## Downloads (Media Manager → Downloads)
 
 qBittorrent downloads with progress, speed, ETA, seeds/peers and totals, refreshed every 3 s; uses the

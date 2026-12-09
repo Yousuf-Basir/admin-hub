@@ -5,6 +5,7 @@ import { timingSafeEqual, randomUUID } from 'node:crypto';
 import { createFsGuard } from './lib/fsguard.js';
 import { createUpstream } from './lib/upstream.js';
 import { createDownloads, downloadMetrics } from './lib/downloads.js';
+import { createSearch } from './lib/search.js';
 import { loadSources, buildInventory, publicItem } from './lib/inventory.js';
 import { itemDetail, makePlan } from './lib/plan.js';
 import { executePlan } from './lib/execute.js';
@@ -22,6 +23,7 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
   let running = null;
   let loading = null;
   let dl = up?.has ? createDownloads(up) : null;
+  let finder = up?.has ? createSearch(up, { settings }) : null;
 
   // One inventory load at a time; concurrent requests share it.
   const inventory = () => (loading ??= loadSources(up).then((src) => buildInventory(src, fsg)).finally(() => { loading = null; }));
@@ -106,6 +108,7 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
           const view = settings.save(await readJson(req));
           ({ fsg, up } = rebuild());
           dl = createDownloads(up);
+          finder = createSearch(up, { settings });
           plans.clear();
           log.info?.(`settings changed by ${user}`);
           return send(res, 200, { settings: view });
@@ -120,6 +123,22 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
         let entries = [];
         try { entries = await fs.readdir(abs, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
         return send(res, 200, { path: rel, folders: entries.filter((d) => d.isDirectory()).map((d) => d.name).sort() });
+      }
+      // Search (read-only) and downloads through Radarr/Sonarr.
+      if (finder && req.method === 'GET' && route === '/api/search') return send(res, 200, await finder.search(url.searchParams.get('q')));
+      if (finder && req.method === 'GET' && route === '/api/search/profiles') return send(res, 200, await finder.profiles());
+      let tm = route.match(/^\/api\/titles\/(movie|series)\/(\d+)(?:\/(releases|download|grab))?$/);
+      if (finder && tm) {
+        const [, type, id, action] = tm;
+        if (req.method === 'GET' && !action) return send(res, 200, await finder.detail(type, id));
+        if (req.method === 'GET' && action === 'releases') return send(res, 200, await finder.releases(type, id, { season: url.searchParams.get('season') }));
+        if (req.method === 'POST' && (action === 'download' || action === 'grab')) {
+          const body = await readJson(req);
+          const r = action === 'grab' ? await finder.grab(type, id, body) : type === 'movie' ? await finder.downloadMovie(id) : await finder.downloadSeries(id, body);
+          await audit({ user, action: 'download', type, title: r.title, what: r.what, release: action === 'grab' ? String(body.title ?? '').slice(0, 300) : undefined });
+          log.info?.(`download ${type} "${r.title}" (${r.what}) by ${user}`);
+          return send(res, 200, { ok: true, ...r });
+        }
       }
       if (route === '/api/downloads' && req.method === 'GET') {
         if (!dl) return send(res, 409, { error: 'Downloads are not available' });

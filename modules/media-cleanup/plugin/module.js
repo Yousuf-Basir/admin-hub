@@ -282,7 +282,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
         if (a.user) apps[a.id].username = s.apps[a.id].username || '';
         if (keys[a.id]) apps[a.id][a.secret] = keys[a.id];
       });
-      call('PUT', '/settings', { roots: s.roots, appPathPrefix: s.appPathPrefix, apps: apps }).then(function (r) {
+      call('PUT', '/settings', { roots: s.roots, appPathPrefix: s.appPathPrefix, qualityProfile: s.qualityProfile, apps: apps }).then(function (r) {
         setS(r.settings); setKeys({}); setBusy(false); setMsg({ severity: 'success', title: 'Saved' }); props.saved();
       }, function (e) { setBusy(false); setMsg({ severity: 'error', title: e.message }); });
     }
@@ -308,6 +308,8 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
           })),
       h(ui.Field, { label: 'Path the media apps use for this folder', description: 'Radarr, Sonarr, qBittorrent and Jellyfin report file paths inside their own containers, e.g. /data.' },
         h(ui.Input, { width: 30, value: s.appPathPrefix, onChange: function (e) { setS(Object.assign({}, s, { appPathPrefix: e.currentTarget.value })); } })),
+      h(ui.Field, { label: 'Quality for new downloads', description: 'Radarr/Sonarr quality profile used by Search, e.g. HD-1080p or "HD - 720p/1080p".' },
+        h(ui.Input, { width: 30, value: s.qualityProfile || 'HD-1080p', onChange: function (e) { setS(Object.assign({}, s, { qualityProfile: e.currentTarget.value })); } })),
       h('h3', { style: { marginTop: 24 } }, 'Media apps'),
       h('p', { style: st.muted }, 'Leave an address empty if you do not use that app. Keys are stored on the server and never shown again; leave a key empty to keep the saved one.'),
       APPS.map(function (a) {
@@ -403,14 +405,153 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
           h(ui.Button, { variant: 'destructive', onClick: function () { act(confirm.i, 'remove', confirm.files); } }, confirm.files ? 'Remove and delete files' : 'Remove'))) : null);
   }
 
+  // Search: find movies and series through Radarr/Sonarr and download them into the library.
+  var STATUS = { 'in library': ['In library', 'green'], 'partly in library': ['Partly in library', 'blue'], downloading: ['Downloading', 'blue'], wanted: ['Wanted', 'orange'], 'not downloaded': ['Not downloaded', 'purple'] };
+  function hoursAgo(h) { return h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days'; }
+
+  function Releases(props) {
+    var theme = currentTheme;
+    var _r = useState(null), r = _r[0], setR = _r[1];
+    var _e = useState(null), err = _e[0], setErr = _e[1];
+    var _b = useState(null), busy = _b[0], setBusy = _b[1];
+    var _a = useState(false), all = _a[0], setAll = _a[1];
+    useEffect(function () {
+      call('GET', '/titles/' + props.type + '/' + props.id + '/releases' + (props.season ? '?season=' + props.season : '')).then(setR, function (e) { setErr(e.message); });
+    }, []);
+    if (err) return h(ui.Alert, { severity: 'error', title: 'Release search failed' }, err);
+    if (!r) return h(ui.LoadingPlaceholder, { text: 'Asking the indexers through ' + (props.type === 'movie' ? 'Radarr' : 'Sonarr') + '… this can take up to a minute.' });
+    var list = all ? r.releases : r.releases.filter(function (x) { return !x.rejected; });
+    return h('div', null,
+      h('div', { style: { display: 'flex', gap: 12, alignItems: 'center', margin: '8px 0' } },
+        h('span', { style: { color: theme.colors.text.secondary } }, r.releases.length + ' releases' + (r.releases.length - list.length ? ' · ' + (r.releases.length - list.length) + ' hidden (not wanted by the quality profile)' : '')),
+        r.releases.some(function (x) { return x.rejected; }) ? h(ui.Switch, { label: 'Show all', value: all, onChange: function () { setAll(!all); } }) : null,
+        h('span', null, all ? 'Showing all' : '')),
+      list.length ? null : h('div', { style: { color: theme.colors.text.secondary } }, 'Nothing usable found.'),
+      list.map(function (x) {
+        var rec = x.guid === r.recommended;
+        return h('div', { key: x.guid, style: { border: '1px solid ' + (rec ? theme.colors.success.border : theme.colors.border.weak), borderRadius: 4, padding: 10, marginBottom: 6 } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+            rec ? h(ui.Badge, { text: 'Recommended', color: 'green', icon: 'star' }) : null,
+            h(ui.Badge, { text: x.quality || 'Unknown', color: x.resolution === 1080 ? 'blue' : 'purple' }),
+            h('span', { style: { flex: '1 1 260px', minWidth: 0, overflowWrap: 'anywhere', fontSize: theme.typography.bodySmall.fontSize } }, x.title),
+            h(ui.Button, { size: 'sm', variant: rec ? 'primary' : 'secondary', icon: 'download-alt', disabled: Boolean(busy), onClick: function () {
+              setBusy(x.guid);
+              call('POST', '/titles/' + props.type + '/' + props.id + '/grab', { guid: x.guid, indexerId: x.indexerId, title: x.title }).then(function () { props.done('Sent "' + x.title + '" to qBittorrent'); }, function (e) { setBusy(null); setErr(e.message); });
+            } }, busy === x.guid ? 'Sending…' : 'Download')),
+          h('div', { style: { color: theme.colors.text.secondary, fontSize: theme.typography.bodySmall.fontSize, marginTop: 4 } },
+            [bytes(x.size), x.seeders + ' seeders', hoursAgo(x.age) + ' old', x.indexer, x.languages.join(', '), x.fullSeason ? 'full season' : null].filter(Boolean).join(' · ')),
+          x.rejected ? h('div', { style: { color: theme.colors.warning.text, fontSize: theme.typography.bodySmall.fontSize } }, x.reasons.join(' · ')) : null);
+      }));
+  }
+
+  function Title(props) {
+    var theme = currentTheme;
+    var _t = useState(null), t = _t[0], setT = _t[1];
+    var _e = useState(null), err = _e[0], setErr = _e[1];
+    var _m = useState(null), msg = _m[0], setMsg = _m[1];
+    var _b = useState(false), busy = _b[0], setBusy = _b[1];
+    var _p = useState({}), pick = _p[0], setPick = _p[1];          // season numbers and episode ids
+    var _r = useState(null), rel = _r[0], setRel = _r[1];          // { season } while choosing a release
+    var _o = useState({}), open = _o[0], setOpen = _o[1];
+    function load() { return call('GET', '/titles/' + props.type + '/' + props.id).then(setT, function (e) { setErr(e.message); }); }
+    useEffect(function () { load(); }, []);
+    function done(text) { setRel(null); setBusy(false); setPick({}); setMsg({ severity: 'success', title: text, text: 'Follow it in Downloads; it is imported into the library when finished.' }); load(); }
+    function download(body) {
+      setBusy(true); setMsg(null);
+      call('POST', '/titles/' + props.type + '/' + props.id + '/download', body || {}).then(function (r) { done('Downloading ' + r.title + ' (' + r.what + ')'); }, function (e) { setBusy(false); setMsg({ severity: 'error', title: e.message }); });
+    }
+    if (err) return h(ui.Alert, { severity: 'error', title: err });
+    if (!t) return h(ui.LoadingPlaceholder, { text: 'Loading…' });
+    var st = STATUS[t.status] || [t.status, 'blue'];
+    var seasons = {};
+    (t.episodes || []).forEach(function (e) { (seasons[e.season] = seasons[e.season] || []).push(e); });
+    var seasonNums = t.type === 'series' ? (t.episodes && t.episodes.length ? Object.keys(seasons).map(Number) : t.seasons) : [];
+    var chosenSeasons = seasonNums.filter(function (n) { return pick['s' + n]; });
+    var chosenEps = Object.keys(pick).filter(function (k) { return k[0] === 'e' && pick[k]; }).map(function (k) { return Number(k.slice(1)); });
+    function toggle(k) { var n = Object.assign({}, pick); n[k] = !n[k]; setPick(n); }
+    return h('div', null,
+      h(ui.Button, { variant: 'secondary', fill: 'text', icon: 'arrow-left', onClick: props.back }, 'Back to results'),
+      msg ? h(ui.Alert, { severity: msg.severity, title: msg.title, onRemove: function () { setMsg(null); } }, msg.text, msg.severity === 'success' ? h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', variant: 'secondary', icon: 'download-alt', onClick: props.goDownloads }, 'Open Downloads')) : null) : null,
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 8 } },
+        t.poster ? h('img', { src: t.poster, alt: 'Poster of ' + t.title, style: { width: 160, borderRadius: 4, alignSelf: 'flex-start' } }) : null,
+        h('div', { style: { flex: '1 1 300px', minWidth: 0 } },
+          h('h3', { style: { margin: 0 } }, t.title, t.year ? h('span', { style: { color: theme.colors.text.secondary, fontWeight: 400 } }, ' (' + t.year + ')') : null),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' } },
+            h(ui.Badge, { text: t.type === 'movie' ? 'Movie' : 'Series', color: 'blue' }), h(ui.Badge, { text: st[0], color: st[1] }),
+            t.runtime ? h('span', { style: { color: theme.colors.text.secondary } }, t.runtime + ' min') : null,
+            t.genres.length ? h('span', { style: { color: theme.colors.text.secondary } }, t.genres.slice(0, 3).join(', ')) : null),
+          h('p', { style: { color: theme.colors.text.secondary } }, t.overview),
+          t.file ? h('p', null, 'In library: ' + (t.file.quality || 'file') + ' · ' + bytes(t.file.size)) : null,
+          t.type === 'movie' && !rel ? h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+            h(ui.Button, { icon: 'download-alt', disabled: busy || t.status === 'in library' || t.status === 'downloading', onClick: function () { download(); } }, busy ? 'Starting…' : 'Download best ' + t.profile),
+            h(ui.Button, { variant: 'secondary', icon: 'list-ul', disabled: busy, onClick: function () { setRel({}); } }, 'Choose a release')) : null)),
+      t.type === 'series' && !rel ? h('div', { style: { marginTop: 16 } },
+        h('h4', null, 'Seasons'),
+        seasonNums.map(function (n) {
+          var eps = seasons[n] || [], have = eps.filter(function (e) { return e.hasFile; }).length;
+          return h('div', { key: n, style: { borderTop: '1px solid ' + theme.colors.border.weak, padding: '6px 0' } },
+            h('div', { style: { display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' } },
+              h(ui.Checkbox, { label: 'Season ' + n, value: Boolean(pick['s' + n]), onChange: function () { toggle('s' + n); } }),
+              eps.length ? h('span', { style: { color: theme.colors.text.secondary } }, have + ' of ' + eps.length + ' episodes in library') : null,
+              h('span', { style: { flex: 1 } }),
+              eps.length ? h(ui.Button, { size: 'sm', variant: 'secondary', fill: 'text', icon: open[n] ? 'angle-up' : 'angle-down', onClick: function () { var o = Object.assign({}, open); o[n] = !o[n]; setOpen(o); } }, 'Episodes') : null,
+              h(ui.Button, { size: 'sm', variant: 'secondary', fill: 'text', icon: 'list-ul', onClick: function () { setRel({ season: n }); } }, 'Season releases')),
+            open[n] ? eps.map(function (e) {
+              return h('div', { key: e.id, style: { display: 'flex', gap: 8, alignItems: 'center', paddingLeft: 24 } },
+                e.hasFile ? h(ui.Icon, { name: 'check', title: 'In library', style: { color: theme.colors.success.text } }) : h(ui.Checkbox, { value: Boolean(pick['e' + e.id]) || Boolean(pick['s' + n]), disabled: Boolean(pick['s' + n]), onChange: function () { toggle('e' + e.id); }, 'aria-label': 'Episode ' + e.number }),
+                h('span', null, 'E' + String(e.number).padStart(2, '0') + ' ' + e.title), e.airDate ? h('span', { style: { color: theme.colors.text.secondary } }, e.airDate) : null);
+            }) : null);
+        }),
+        h('div', { style: { marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          h(ui.Button, { icon: 'download-alt', disabled: busy || (!chosenSeasons.length && !chosenEps.length), onClick: function () { download({ seasons: chosenSeasons, episodeIds: chosenEps }); } },
+            busy ? 'Starting…' : 'Download selected'),
+          h('span', { style: { color: theme.colors.text.secondary } }, 'Sonarr finds the best ' + t.profile + ' release for each and imports it.' + (t.episodes && t.episodes.length ? '' : ' Single episodes can be picked after the first download.')))) : null,
+      rel ? h('div', { style: { marginTop: 16 } },
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } }, h('h4', { style: { margin: 0 } }, 'Choose a release' + (rel.season ? ' · season ' + rel.season : '')), h(ui.Button, { size: 'sm', variant: 'secondary', fill: 'text', onClick: function () { setRel(null); } }, 'Cancel')),
+        h(Releases, { type: t.type, id: t.id, season: rel.season, done: done })) : null);
+  }
+
+  function Search(props) {
+    var theme = currentTheme;
+    var s = props.state, set = props.setState;
+    var _l = useState(false), loading = _l[0], setLoading = _l[1];
+    var _e = useState(null), err = _e[0], setErr = _e[1];
+    function run(q) {
+      if (!q || q.trim().length < 2) return;
+      setLoading(true); setErr(null);
+      call('GET', '/search?q=' + encodeURIComponent(q.trim())).then(function (r) { set(Object.assign({}, s, { q: q, results: r.results, warnings: r.errors, open: null })); setLoading(false); }, function (e) { setErr(e.message); setLoading(false); });
+    }
+    if (s.open) return h(Title, { type: s.open.type, id: s.open.id, goDownloads: props.goDownloads, back: function () { set(Object.assign({}, s, { open: null })); } });
+    return h('div', null,
+      h('form', { onSubmit: function (e) { e.preventDefault(); run(s.q); }, style: { display: 'flex', gap: 8, marginBottom: 16, maxWidth: 640 } },
+        h('div', { style: { flex: 1 } }, h(ui.Input, { autoFocus: true, prefix: h(ui.Icon, { name: 'search' }), placeholder: 'Search movies and series', value: s.q, onChange: function (e) { set(Object.assign({}, s, { q: e.currentTarget.value })); } })),
+        h(ui.Button, { type: 'submit', disabled: loading || (s.q || '').trim().length < 2 }, loading ? 'Searching…' : 'Search')),
+      err ? h(ui.Alert, { severity: 'error', title: err }) : null,
+      (s.warnings || []).length ? h(ui.Alert, { severity: 'warning', title: 'Some results are missing' }, s.warnings.join(' · ')) : null,
+      s.results && !s.results.length ? h('div', { style: { color: theme.colors.text.secondary } }, 'No titles found.') : null,
+      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 16 } },
+        (s.results || []).map(function (r) {
+          var st = STATUS[r.status] || [r.status, 'blue'];
+          return h('button', { key: r.type + r.id, type: 'button', onClick: function () { set(Object.assign({}, s, { open: { type: r.type, id: r.id } })); },
+            style: { textAlign: 'left', background: 'none', border: '1px solid ' + theme.colors.border.weak, borderRadius: 4, padding: 0, cursor: 'pointer', color: 'inherit', overflow: 'hidden' } },
+            r.poster ? h('img', { src: r.poster, alt: '', loading: 'lazy', style: { width: '100%', aspectRatio: '2 / 3', objectFit: 'cover', display: 'block', background: theme.colors.background.secondary } })
+              : h('div', { style: { width: '100%', aspectRatio: '2 / 3', display: 'flex', alignItems: 'center', justifyContent: 'center', background: theme.colors.background.secondary } }, h(ui.Icon, { name: 'film', size: 'xxl' })),
+            h('div', { style: { padding: 8 } },
+              h('div', { style: { fontWeight: 500, overflowWrap: 'anywhere' } }, r.title),
+              h('div', { style: { color: theme.colors.text.secondary, fontSize: theme.typography.bodySmall.fontSize, margin: '2px 0 6px' } }, [r.type === 'movie' ? 'Movie' : 'Series', r.year].filter(Boolean).join(' · ')),
+              h(ui.Badge, { text: st[0], color: st[1] })));
+        })));
+  }
+
   function App() {
     var theme = useTheme();
     var st = useMemo(function () { return styles(theme); }, [theme]);
     var _i = useState(null), items = _i[0], setItems = _i[1];
     var _e = useState(null), error = _e[0], setError = _e[1];
-    var _v = useState(/\/downloads\/?$/.test(window.location.pathname) ? { name: 'downloads' } : { name: 'list' }), view = _v[0], setView = _v[1];
+    var _v = useState(/\/downloads\/?$/.test(window.location.pathname) ? { name: 'downloads' } : /\/search\/?$/.test(window.location.pathname) ? { name: 'search' } : { name: 'list' }), view = _v[0], setView = _v[1];
     var _d = useState(null), dialog = _d[0], setDialog = _d[1];
     var _n = useState(false), needsSetup = _n[0], setNeedsSetup = _n[1];
+    var _q = useState({ q: '', results: null, open: null }), search = _q[0], setSearch = _q[1]; // kept while switching tabs
     var load = useCallback(function () {
       setError(null);
       call('GET', '/items').then(function (r) { setItems(r.items); setNeedsSetup(Boolean(r.needsSetup)); }, function (e) { setError(e.message); });
@@ -419,16 +560,18 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     function remove(requests, after) { setDialog({ requests: requests, after: after, changed: false }); }
     currentTheme = theme;
     var body;
-    if (view.name === 'downloads') body = h(Downloads, { st: st });
+    if (view.name === 'search') body = h(Search, { state: search, setState: setSearch, goDownloads: function () { setView({ name: 'downloads' }); } });
+    else if (view.name === 'downloads') body = h(Downloads, { st: st });
     else if (view.name === 'settings') body = h(Settings, { st: st, saved: function () { setItems(null); load(); } });
     else if (view.name === 'detail') body = h(Detail, { st: st, id: view.id, remove: remove, back: function () { setView({ name: 'list' }); } });
     else if (needsSetup) body = h(ui.Alert, { severity: 'info', title: 'Set up Media Manager first' }, 'Choose your media folders and connect your media apps in Settings.', h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', icon: 'cog', onClick: function () { setView({ name: 'settings' }); } }, 'Open Settings')));
     else if (error) body = h(ui.Alert, { severity: 'error', title: 'Could not read the media stack' }, error, h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', onClick: load }, 'Try again')));
     else if (!items) body = h(ui.LoadingPlaceholder, { text: 'Reading Radarr, Sonarr, qBittorrent, Jellyfin and the disk…' });
     else body = h(List, { st: st, items: items, reload: function () { setItems(null); load(); }, remove: remove, open: function (id) { setView({ name: 'detail', id: id }); } });
-    var tab = view.name === 'settings' || view.name === 'downloads' ? view.name : 'media';
+    var tab = ['settings', 'downloads', 'search'].indexOf(view.name) >= 0 ? view.name : 'media';
     var tabs = h(ui.TabsBar, { style: { marginBottom: 16 } },
       h(ui.Tab, { label: 'Media', icon: 'film', active: tab === 'media', onChangeTab: function () { setView({ name: 'list' }); } }),
+      h(ui.Tab, { label: 'Search', icon: 'search', active: tab === 'search', onChangeTab: function () { setView({ name: 'search' }); } }),
       h(ui.Tab, { label: 'Downloads', icon: 'download-alt', active: tab === 'downloads', onChangeTab: function () { setView({ name: 'downloads' }); } }),
       h(ui.Tab, { label: 'Settings', icon: 'cog', active: tab === 'settings', onChangeTab: function () { setView({ name: 'settings' }); } }));
     return h(runtime.PluginPage, null, tabs, body,
