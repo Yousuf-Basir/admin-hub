@@ -5,6 +5,39 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
   var h = React.createElement;
   var useState = React.useState, useEffect = React.useEffect, useMemo = React.useMemo, useCallback = React.useCallback;
   var API = 'api/plugin-proxy/yousufbasir-vault-app/api';
+  var BASE = '/a/yousufbasir-vault-app';
+
+  // The view lives in the URL, so Back/Forward, reload and bookmarks work.
+  function useUrl() {
+    var _l = useState(runtime.locationService.getLocation()), loc = _l[0], setLoc = _l[1];
+    useEffect(function () {
+      return runtime.locationService.getHistory().listen(function (a) { setLoc(a && a.pathname === undefined && a.location ? a.location : a); });
+    }, []);
+    return loc;
+  }
+  function parseView(loc) {
+    var parts = loc.pathname.slice(BASE.length).replace(/^\/+|\/+$/g, '').split('/');
+    if (parts[0] === 'new') return { name: 'edit', id: null, autoAi: new URLSearchParams(loc.search).get('ai') === '1' };
+    if (parts[0] === 'entry' && parts[1]) return parts[2] === 'edit' ? { name: 'edit', id: decodeURIComponent(parts[1]), autoAi: new URLSearchParams(loc.search).get('ai') === '1' } : { name: 'detail', id: decodeURIComponent(parts[1]) };
+    return { name: 'list' };
+  }
+  function go(v, replace) {
+    var path = v.name === 'detail' ? BASE + '/entry/' + encodeURIComponent(v.id) : v.name === 'edit' ? (v.id ? BASE + '/entry/' + encodeURIComponent(v.id) + '/edit' : BASE + '/new') + (v.autoAi ? '?ai=1' : '') : BASE;
+    runtime.locationService[replace ? 'replace' : 'push'](path);
+  }
+  var lastEntry = null; // the entry just shown, so Edit opens without reading it again
+  var editPushed = false; // Edit was opened from inside the page: leaving it steps Back instead of adding history
+  function leaveEdit(fallback) { if (editPushed) { editPushed = false; runtime.locationService.getHistory().goBack(); } else go(fallback, true); }
+
+  // Edit page opened by URL: read the entry first.
+  function EditRoute(props) {
+    var _e = useState(props.id && lastEntry && lastEntry.id === props.id ? lastEntry : null), entry = _e[0], setEntry = _e[1];
+    var _r = useState(null), err = _r[0], setErr = _r[1];
+    useEffect(function () { if (props.id && !entry) call('GET', '/entries/' + props.id).then(function (r) { setEntry(r.entry); }, function (e) { setErr(e.message); }); }, [props.id]);
+    if (err) return h(ui.Alert, { severity: 'error', title: err });
+    if (props.id && !entry) return h(ui.LoadingPlaceholder, { text: 'Loading…' });
+    return h(Editor, Object.assign({}, props, { entry: props.id ? entry : null }));
+  }
   var REVEAL_MS = 60000;
 
   function call(method, path, body) {
@@ -196,20 +229,22 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     var st = useMemo(function () { return styles(theme); }, [theme]);
     var _l = useState(null), entries = _l[0], setEntries = _l[1];
     var _e = useState(null), err = _e[0], setErr = _e[1];
-    var _v = useState({ name: 'list' }), view = _v[0], setView = _v[1];
+    var view = parseView(useUrl());
     var _ai = useState(false), aiOn = _ai[0], setAi = _ai[1];
     var load = useCallback(function () {
       setErr(null);
       call('GET', '/entries').then(function (r) { setEntries(r.entries); setAi(r.ai); }, function (e) { setErr(e.message); });
     }, []);
     useEffect(load, [load]);
-    var list = function () { load(); setView({ name: 'list' }); };
+    var list = function () { load(); go({ name: 'list' }); };
     var body;
-    if (view.name === 'detail') body = h(Detail, { key: view.id, st: st, id: view.id, ai: aiOn, back: list, deleted: list, edit: function (entry, autoAi) { setView({ name: 'edit', entry: entry, autoAi: Boolean(autoAi) }); } });
-    else if (view.name === 'edit') body = h(Editor, { st: st, entry: view.entry, autoAi: view.autoAi, ai: aiOn, cancel: function () { setView(view.entry ? { name: 'detail', id: view.entry.id } : { name: 'list' }); }, saved: function (id) { load(); setView({ name: 'detail', id: id }); } });
+    if (view.name === 'detail') body = h(Detail, { key: view.id, st: st, id: view.id, ai: aiOn, back: list, deleted: function () { load(); go({ name: 'list' }, true); }, edit: function (entry, autoAi) { lastEntry = entry; editPushed = true; go({ name: 'edit', id: entry && entry.id, autoAi: Boolean(autoAi) }); } });
+    else if (view.name === 'edit') body = h(EditRoute, { key: (view.id || 'new') + view.autoAi, st: st, id: view.id, autoAi: view.autoAi, ai: aiOn,
+      cancel: function () { leaveEdit(view.id ? { name: 'detail', id: view.id } : { name: 'list' }); },
+      saved: function (id) { load(); lastEntry = null; if (view.id) leaveEdit({ name: 'detail', id: id }); else { editPushed = false; go({ name: 'detail', id: id }, true); } } });
     else if (err) body = h(ui.Alert, { severity: 'error', title: 'Could not open the vault' }, err, h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', onClick: load }, 'Try again')));
     else if (!entries) body = h(ui.LoadingPlaceholder, { text: 'Loading…' });
-    else body = h(List, { st: st, entries: entries, open: function (id) { setView({ name: 'detail', id: id }); }, add: function () { setView({ name: 'edit', entry: null }); } });
+    else body = h(List, { st: st, entries: entries, open: function (id) { go({ name: 'detail', id: id }); }, add: function () { editPushed = true; go({ name: 'edit', id: null }); } });
     return h(runtime.PluginPage, null, body);
   }
 

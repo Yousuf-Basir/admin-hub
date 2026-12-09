@@ -22,4 +22,7 @@ and run `docker compose up -d`. Folders starting with `_` are ignored.
   token (`secrets/modules/<id>.token`); the service must reject requests without that token.
   After editing `module.js`, bump `info.version` and restart Grafana.
 - Settings: keep them in `data/<id>/settings.json` and give the page a Settings tab.
+- Views and tabs: keep the current view in the URL (`/a/<plugin>/<view>/…` or `?tab=`), read it with a
+  `locationService.getHistory().listen` hook and change it with `locationService.push`, so Back/Forward, reload and
+  bookmarks work. Leaving a form opened from inside the page steps Back instead of pushing a new entry.
 - Tests: `node --test` inside `service/`, using temporary folders only.

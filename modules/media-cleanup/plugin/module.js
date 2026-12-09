@@ -7,6 +7,31 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
   var useState = React.useState, useEffect = React.useEffect, useMemo = React.useMemo, useCallback = React.useCallback;
   var ID = 'yousufbasir-mediacleanup-app';
   var API = 'api/plugin-proxy/' + ID + '/api';
+  var BASE = '/a/' + ID;
+
+  // The view lives in the URL, so Back/Forward, reload and bookmarks work.
+  function useUrl() {
+    var _l = useState(runtime.locationService.getLocation()), loc = _l[0], setLoc = _l[1];
+    useEffect(function () {
+      return runtime.locationService.getHistory().listen(function (a) { setLoc(a && a.pathname === undefined && a.location ? a.location : a); });
+    }, []);
+    return loc;
+  }
+  function parseView(loc) {
+    var parts = loc.pathname.slice(BASE.length).replace(/^\/+|\/+$/g, '').split('/');
+    var q = new URLSearchParams(loc.search).get('q') || '';
+    if (parts[0] === 'item' && parts[1]) return { name: 'detail', id: decodeURIComponent(parts[1]) };
+    if (parts[0] === 'search') return { name: 'search', q: q, open: /^(movie|series)$/.test(parts[1]) && /^\d+$/.test(parts[2] || '') ? { type: parts[1], id: Number(parts[2]) } : null };
+    if (parts[0] === 'downloads' || parts[0] === 'settings') return { name: parts[0] };
+    return { name: 'list' };
+  }
+  function viewPath(v) {
+    if (v.name === 'detail') return BASE + '/item/' + encodeURIComponent(v.id);
+    if (v.name === 'search') return BASE + '/search' + (v.open ? '/' + v.open.type + '/' + v.open.id : '') + (v.q ? '?q=' + encodeURIComponent(v.q) : '');
+    if (v.name === 'downloads' || v.name === 'settings') return BASE + '/' + v.name;
+    return BASE;
+  }
+  function go(v, replace) { runtime.locationService[replace ? 'replace' : 'push'](viewPath(v)); }
 
   function call(method, path, body) {
     return rxjs.lastValueFrom(runtime.getBackendSrv().fetch({ method: method, url: API + path, data: body, showErrorAlert: false }))
@@ -513,26 +538,28 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
 
   function Search(props) {
     var theme = currentTheme;
-    var s = props.state, set = props.setState;
+    var s = props.state, set = props.setState, v = props.view;
     var _l = useState(false), loading = _l[0], setLoading = _l[1];
     var _e = useState(null), err = _e[0], setErr = _e[1];
-    function run(q) {
-      if (!q || q.trim().length < 2) return;
+    // The query is in the URL (?q=); fetch whenever it changes.
+    useEffect(function () {
+      if (!v.q || v.q === s.lastQ) return;
       setLoading(true); setErr(null);
-      call('GET', '/search?q=' + encodeURIComponent(q.trim())).then(function (r) { set(Object.assign({}, s, { q: q, results: r.results, warnings: r.errors, open: null })); setLoading(false); }, function (e) { setErr(e.message); setLoading(false); });
-    }
-    if (s.open) return h(Title, { type: s.open.type, id: s.open.id, goDownloads: props.goDownloads, back: function () { set(Object.assign({}, s, { open: null })); } });
+      call('GET', '/search?q=' + encodeURIComponent(v.q)).then(function (r) { set({ q: v.q, results: r.results, warnings: r.errors, lastQ: v.q }); setLoading(false); }, function (e) { setErr(e.message); setLoading(false); });
+    }, [v.q]);
+    if (v.open) return h(Title, { key: v.open.type + v.open.id, type: v.open.type, id: v.open.id, goDownloads: function () { go({ name: 'downloads' }); }, back: function () { go({ name: 'search', q: v.q }); } });
+    var input = s.typed !== undefined ? s.typed : (v.q || '');
     return h('div', null,
-      h('form', { onSubmit: function (e) { e.preventDefault(); run(s.q); }, style: { display: 'flex', gap: 8, marginBottom: 16, maxWidth: 640 } },
-        h('div', { style: { flex: 1 } }, h(ui.Input, { autoFocus: true, prefix: h(ui.Icon, { name: 'search' }), placeholder: 'Search movies and series', value: s.q, onChange: function (e) { set(Object.assign({}, s, { q: e.currentTarget.value })); } })),
-        h(ui.Button, { type: 'submit', disabled: loading || (s.q || '').trim().length < 2 }, loading ? 'Searching…' : 'Search')),
+      h('form', { onSubmit: function (e) { e.preventDefault(); if (input.trim().length >= 2) go({ name: 'search', q: input.trim() }); }, style: { display: 'flex', gap: 8, marginBottom: 16, maxWidth: 640 } },
+        h('div', { style: { flex: 1 } }, h(ui.Input, { autoFocus: !v.q, prefix: h(ui.Icon, { name: 'search' }), placeholder: 'Search movies and series', value: input, onChange: function (e) { set(Object.assign({}, s, { typed: e.currentTarget.value })); } })),
+        h(ui.Button, { type: 'submit', disabled: loading || input.trim().length < 2 }, loading ? 'Searching…' : 'Search')),
       err ? h(ui.Alert, { severity: 'error', title: err }) : null,
-      (s.warnings || []).length ? h(ui.Alert, { severity: 'warning', title: 'Some results are missing' }, s.warnings.join(' · ')) : null,
-      s.results && !s.results.length ? h('div', { style: { color: theme.colors.text.secondary } }, 'No titles found.') : null,
+      v.q && s.lastQ === v.q && (s.warnings || []).length ? h(ui.Alert, { severity: 'warning', title: 'Some results are missing' }, s.warnings.join(' · ')) : null,
+      v.q && s.lastQ === v.q && s.results && !s.results.length ? h('div', { style: { color: theme.colors.text.secondary } }, 'No titles found.') : null,
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 16 } },
-        (s.results || []).map(function (r) {
+        (v.q && s.lastQ === v.q ? s.results || [] : []).map(function (r) {
           var st = STATUS[r.status] || [r.status, 'blue'];
-          return h('button', { key: r.type + r.id, type: 'button', onClick: function () { set(Object.assign({}, s, { open: { type: r.type, id: r.id } })); },
+          return h('button', { key: r.type + r.id, type: 'button', onClick: function () { go({ name: 'search', q: v.q, open: { type: r.type, id: r.id } }); },
             style: { textAlign: 'left', background: 'none', border: '1px solid ' + theme.colors.border.weak, borderRadius: 4, padding: 0, cursor: 'pointer', color: 'inherit', overflow: 'hidden' } },
             r.poster ? h('img', { src: r.poster, alt: '', loading: 'lazy', style: { width: '100%', aspectRatio: '2 / 3', objectFit: 'cover', display: 'block', background: theme.colors.background.secondary } })
               : h('div', { style: { width: '100%', aspectRatio: '2 / 3', display: 'flex', alignItems: 'center', justifyContent: 'center', background: theme.colors.background.secondary } }, h(ui.Icon, { name: 'film', size: 'xxl' })),
@@ -548,10 +575,10 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     var st = useMemo(function () { return styles(theme); }, [theme]);
     var _i = useState(null), items = _i[0], setItems = _i[1];
     var _e = useState(null), error = _e[0], setError = _e[1];
-    var _v = useState(/\/downloads\/?$/.test(window.location.pathname) ? { name: 'downloads' } : /\/search\/?$/.test(window.location.pathname) ? { name: 'search' } : { name: 'list' }), view = _v[0], setView = _v[1];
+    var view = parseView(useUrl()), setView = go;
     var _d = useState(null), dialog = _d[0], setDialog = _d[1];
     var _n = useState(false), needsSetup = _n[0], setNeedsSetup = _n[1];
-    var _q = useState({ q: '', results: null, open: null }), search = _q[0], setSearch = _q[1]; // kept while switching tabs
+    var _q = useState({ q: '', results: null, lastQ: null }), search = _q[0], setSearch = _q[1]; // results kept while switching tabs
     var load = useCallback(function () {
       setError(null);
       call('GET', '/items').then(function (r) { setItems(r.items); setNeedsSetup(Boolean(r.needsSetup)); }, function (e) { setError(e.message); });
@@ -560,7 +587,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     function remove(requests, after) { setDialog({ requests: requests, after: after, changed: false }); }
     currentTheme = theme;
     var body;
-    if (view.name === 'search') body = h(Search, { state: search, setState: setSearch, goDownloads: function () { setView({ name: 'downloads' }); } });
+    if (view.name === 'search') body = h(Search, { view: view, state: search, setState: setSearch });
     else if (view.name === 'downloads') body = h(Downloads, { st: st });
     else if (view.name === 'settings') body = h(Settings, { st: st, saved: function () { setItems(null); load(); } });
     else if (view.name === 'detail') body = h(Detail, { st: st, id: view.id, remove: remove, back: function () { setView({ name: 'list' }); } });
@@ -571,7 +598,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     var tab = ['settings', 'downloads', 'search'].indexOf(view.name) >= 0 ? view.name : 'media';
     var tabs = h(ui.TabsBar, { style: { marginBottom: 16 } },
       h(ui.Tab, { label: 'Media', icon: 'film', active: tab === 'media', onChangeTab: function () { setView({ name: 'list' }); } }),
-      h(ui.Tab, { label: 'Search', icon: 'search', active: tab === 'search', onChangeTab: function () { setView({ name: 'search' }); } }),
+      h(ui.Tab, { label: 'Search', icon: 'search', active: tab === 'search', onChangeTab: function () { setView({ name: 'search', q: search.lastQ }); } }),
       h(ui.Tab, { label: 'Downloads', icon: 'download-alt', active: tab === 'downloads', onChangeTab: function () { setView({ name: 'downloads' }); } }),
       h(ui.Tab, { label: 'Settings', icon: 'cog', active: tab === 'settings', onChangeTab: function () { setView({ name: 'settings' }); } }));
     return h(runtime.PluginPage, null, tabs, body,

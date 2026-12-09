@@ -6,6 +6,15 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
   var useState = React.useState, useEffect = React.useEffect, useMemo = React.useMemo;
   var API = 'api/plugin-proxy/yousufbasir-hostedapps-app/api';
 
+  // The view lives in the URL, so Back/Forward, reload and bookmarks work.
+  function useUrl() {
+    var _l = useState(runtime.locationService.getLocation()), loc = _l[0], setLoc = _l[1];
+    useEffect(function () {
+      return runtime.locationService.getHistory().listen(function (a) { setLoc(a && a.pathname === undefined && a.location ? a.location : a); });
+    }, []);
+    return loc;
+  }
+
   function call(method, path, body) {
     return rxjs.lastValueFrom(runtime.getBackendSrv().fetch({ method: method, url: API + path, data: body, showErrorAlert: false, showSuccessAlert: false }))
       .then(function (r) { return r.data; })
@@ -92,7 +101,8 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     var _m = useState(null), msg = _m[0], setMsg = _m[1];
     var _b = useState(false), busy = _b[0], setBusy = _b[1];
     var _n = useState(''), newUrl = _n[0], setNewUrl = _n[1];
-    var _t = useState(new URLSearchParams(window.location.search).get('tab') === 'processes' ? 'processes' : 'sites'), tab = _t[0], setTab = _t[1];
+    var tab = new URLSearchParams(useUrl().search).get('tab') === 'processes' ? 'processes' : 'sites';
+    function setTab(t) { runtime.locationService.partial({ tab: t === 'sites' ? null : t }); }
 
     function load() {
       return call('GET', '/status').then(function (r) { setStatus(r); setForm(JSON.parse(JSON.stringify(r.settings))); }, function (e) { setMsg({ severity: 'error', title: e.message }); });
