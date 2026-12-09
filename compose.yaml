@@ -8,6 +8,7 @@ include:
   - core/compose.yaml
   - modules/backup/compose.yaml
   - modules/disk-usage/compose.yaml
+  - modules/hosted-apps/compose.yaml
   - modules/media-cleanup/compose.yaml
   - modules/vault/compose.yaml
 

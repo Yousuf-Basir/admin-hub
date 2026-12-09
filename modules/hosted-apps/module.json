@@ -1,0 +1,11 @@
+{
+  "id": "hosted-apps",
+  "name": "Hosted apps",
+  "plugin": "yousufbasir-hostedapps-app",
+  "uid": 1000,
+  "gid": 1000,
+  "dashboardsWritable": true,
+  "metrics": {
+    "target": "hosted-apps:3046"
+  }
+}

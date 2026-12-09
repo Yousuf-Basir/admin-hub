@@ -1,0 +1,32 @@
+# Hosted apps: finds the sites in the host's nginx config and checks each one
+# (HTTP status, response time, TLS certificate expiry). Names, hidden sites and
+# extra URLs are set in Grafana (Hosted apps page).
+services:
+  hosted-apps:
+    image: node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+    restart: unless-stopped
+    user: '1000:1000'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    working_dir: /app
+    command: ['node', 'server.js']
+    environment:
+      PORT: '3046'
+      NGINX_DIR: /etc/nginx
+      SETTINGS_FILE: /data/settings.json
+      DASHBOARD_FILE: /dashboards/hosted-apps.json
+      TOKEN_FILE: /run/hub-secrets/modules/hosted-apps.token
+    volumes:
+      - ./service:/app:ro
+      - ../../data/hosted-apps:/data
+      - ../../data/runtime/dashboards/hosted-apps:/dashboards
+      - ../../secrets:/run/hub-secrets:ro
+      # Same path as on the host, so sites-enabled symlinks resolve. Empty if the machine has no nginx.
+      - ${NGINX_DIR:-/etc/nginx}:/etc/nginx:ro
+    logging:
+      driver: json-file
+      options: { max-size: '5m', max-file: '2' }

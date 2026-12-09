@@ -30,6 +30,7 @@ data/  secrets/         created on first start, never in git
 | Module | Page | Service | What it does |
 | --- | --- | --- | --- |
 | `backup` | Backup | `backup:3045` | Encrypted daily backup of `data/` + `secrets/` to your Google Drive (OAuth, `drive.file` scope), keeps the newest N, restore script |
+| `hosted-apps` | Hosted apps | `hosted-apps:3046` | Sites from the host's nginx config (plus manual URLs): up/down, HTTP status, response time, TLS expiry, 24 h uptime; dashboard `/d/hosted-apps`; alerts down 5 min / certificate < 14 days |
 | `disk-usage` | Disk usage | `disk-usage:3044` | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
 | `media-cleanup` | Media cleanup | `media-cleanup:3041` | Find and delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk; Settings tab for folders and app keys |
 | `vault` | Vault | `vault:3043` | Encrypted credential store; optional AI formatting of pasted notes; MCP server for Hermes |
@@ -47,6 +48,13 @@ it creates missing secrets and data folders and generates Grafana and Prometheus
 - Remove a module: delete its `include:` line and its folder (its `data/<id>` stays until you delete it).
 - After editing a page's `module.js`, bump `info.version` in its `plugin.json`, then `docker compose restart grafana`.
 - Tests: `cd modules/<id>/service && node --test test/*.test.js` (Node 22.5+; temporary folders only).
+
+## Hosted apps
+
+Reads `server_name` from `${NGINX_DIR:-/etc/nginx}` (`sites-enabled/`, `conf.d/*.conf`; read-only, re-read every check)
+and checks each site from the hub every 60 s. Up = any answer below HTTP 500 (a login redirect or 401 still means
+the app runs); down = no answer, timeout or 5xx. The page renames sites, turns checks off, adds URLs that are not in
+nginx and changes the interval. No access to PM2, Docker or systemd by design. Machines without nginx: add URLs by hand.
 
 ## Backup
 

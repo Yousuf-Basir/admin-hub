@@ -1,0 +1,17 @@
+groups:
+  - name: hosted-apps
+    rules:
+      - alert: HostedAppDown
+        expr: hosted_app_up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.app }} is down ({{ $labels.url }})'
+      - alert: HostedAppCertExpiring
+        expr: hosted_app_cert_expiry_timestamp_seconds - time() < 14 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.app }}: TLS certificate expires in {{ $value | humanizeDuration }}'

@@ -1,0 +1,49 @@
+{
+  "type": "app",
+  "name": "Hosted apps",
+  "id": "yousufbasir-hostedapps-app",
+  "info": {
+    "description": "Status, response time and TLS expiry of the sites served by this machine.",
+    "author": {
+      "name": "Yousuf Basir"
+    },
+    "keywords": [
+      "uptime",
+      "nginx"
+    ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "1.0.0",
+    "updated": "2026-12-09"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Hosted apps",
+      "path": "/a/yousufbasir-hostedapps-app",
+      "role": "Admin",
+      "action": "plugins.app:access",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "routes": [
+    {
+      "path": "api/*",
+      "url": "http://hosted-apps:3046/api",
+      "reqRole": "Admin",
+      "headers": [
+        {
+          "name": "X-Module-Token",
+          "content": "{{ .SecureJsonData.serviceToken }}"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}
