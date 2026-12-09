@@ -30,7 +30,7 @@ data/  secrets/         created on first start, never in git
 | Module | Page | Service | What it does |
 | --- | --- | --- | --- |
 | `backup` | Backup | `backup:3045` | Encrypted daily backup of `data/` + `secrets/` to your Google Drive (OAuth, `drive.file` scope), keeps the newest N, restore script |
-| `hosted-apps` | Hosted apps | `hosted-apps:3046` | Sites from the host's nginx config (plus manual URLs): up/down, HTTP status, response time, TLS expiry, 24 h uptime; dashboard `/d/hosted-apps`; alerts down 5 min / certificate < 14 days |
+| `hosted-apps` | Hosted apps | `hosted-apps:3046` | Sites from nginx (plus manual URLs): up/down, response time, TLS expiry, uptime, serving process; PM2/Docker/systemd list with start/stop/restart (root on host); dashboard `/d/hosted-apps` |
 | `disk-usage` | Disk usage | `disk-usage:3044` | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
 | `media-cleanup` | Media cleanup | `media-cleanup:3041` | Find and delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk; Settings tab for folders and app keys |
 | `vault` | Vault | `vault:3043` | Encrypted credential store; optional AI formatting of pasted notes; MCP server for Hermes |
@@ -51,10 +51,25 @@ it creates missing secrets and data folders and generates Grafana and Prometheus
 
 ## Hosted apps
 
-Reads `server_name` from `${NGINX_DIR:-/etc/nginx}` (`sites-enabled/`, `conf.d/*.conf`; read-only, re-read every check)
-and checks each site from the hub every 60 s. Up = any answer below HTTP 500 (a login redirect or 401 still means
-the app runs); down = no answer, timeout or 5xx. The page renames sites, turns checks off, adds URLs that are not in
-nginx and changes the interval. No access to PM2, Docker or systemd by design. Machines without nginx: add URLs by hand.
+**Sites.** Reads `server_name` and `proxy_pass` from `${NGINX_DIR:-/etc/nginx}` (`sites-enabled/`, `conf.d/*.conf`;
+re-read every check) and checks each site from the hub (interval on the page, default 60 s). Up = any answer below
+HTTP 500; down = no answer, timeout or 5xx. Each site shows what serves it: the PM2 app, container or systemd
+service listening on its `proxy_pass` port, "nothing listening" (a stopped app), or static files. Rename sites,
+turn checks off, add URLs that are not in nginx.
+
+**Processes.** PM2 apps, Docker containers and systemd services (unit files in `/etc/systemd/system`, plus any
+failed unit) with Start / Stop / Restart (Stop and Restart ask first). Every action, including refused ones, is
+appended to `data/hosted-apps/actions.jsonl` with the Grafana user. The hub's own containers and
+docker/containerd/ssh/systemd-* services cannot be stopped from here (restart is allowed).
+
+**Everything is detected at run time**: no nginx → add URLs by hand; no PM2, Docker or systemd → that section is
+not shown. This needs root on the host: the container runs `privileged` with `pid: host`, runs `pm2`,
+`systemctl` and `ss` on the host via `nsenter`, and uses the Docker socket. Only fixed actions on listed processes
+are possible (no shell). `HOST_CONTROL=off` in `.env` turns process view/control off (site checks only).
+On macOS (Docker Desktop) Docker works; host PM2/launchd are outside Docker's VM and are not seen.
+
+Alerts: site down 5 min, certificate < 14 days, process failed 5 min (PM2 errored, container restarting/unhealthy/
+exited with an error, systemd unit failed).
 
 ## Backup
 

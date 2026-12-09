@@ -13,7 +13,7 @@
 - (done 2026-12-08) eNote deleted: PM2, nginx, DNS, all four folders, Hermes trusted dir; skills now point to the Vault.
 - (built 2026-12-09) Backup module: encrypted daily backup to Google Drive at 04:00 Asia/Dhaka, keep 2. Connected and verified with a real restore check.
 - (done) Media cleanup + Disk usage settings links on the home dashboard.
-- (done 2026-12-09) Hosted apps: sites from nginx + manual URLs, status/latency/TLS expiry/uptime dashboard, alerts. PM2/Docker/systemd status left out (would need host process access); possible read-only add-on later.
+- (done 2026-12-09) Hosted apps: sites from nginx + manual URLs, status/latency/TLS expiry/uptime dashboard, alerts. Processes tab added the same day at the owner's request: PM2/Docker/systemd list + start/stop/restart (root on host, audit log).
 
 ## Future modules
 

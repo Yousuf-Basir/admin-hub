@@ -15,3 +15,10 @@ groups:
           severity: warning
         annotations:
           summary: '{{ $labels.app }}: TLS certificate expires in {{ $value | humanizeDuration }}'
+      - alert: HostedProcessFailed
+        expr: hosted_process_failed == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.kind }} {{ $labels.name }} has failed'

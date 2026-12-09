@@ -3,11 +3,28 @@
 import http from 'node:http';
 import * as fs from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { discover, createSettings, listApps, probe, metrics, dashboard } from './lib/apps.js';
+import { discover, sitePorts, createSettings, listApps, probe, metrics, processMetrics, dashboard } from './lib/apps.js';
+import { createHost } from './lib/host.js';
 
-export function createApp({ token, settings, nginxDir = '/etc/nginx', dashboardFile, check = probe, log = console }) {
+export function createApp({ token, settings, nginxDir = '/etc/nginx', dashboardFile, check = probe, host = null, auditFile = null, log = console }) {
   const expected = Buffer.from(token);
   let results = new Map(), checking = null, timer = null, lastAt = null;
+  let procs = null, procTimer = null; // { available, errors, processes, owner, at }
+
+  // PM2 / Docker / systemd state, every minute (local and cheap; sites are checked on their own interval).
+  async function refreshProcesses() {
+    if (!host) return null;
+    try { procs = { ...(await host.list()), at: new Date().toISOString() }; } catch (e) { log.error?.(`process list failed: ${e.message}`); }
+    return procs;
+  }
+  const backendOf = (url, ports) => (ports ?? []).map((port) => {
+    const p = procs?.owner(port);
+    return { port, kind: p?.kind ?? null, name: p?.name ?? null, state: p?.state ?? null, ok: p ? Boolean(p.ok) : false };
+  });
+  function audit(entry) {
+    if (!auditFile) return;
+    try { fs.appendFileSync(auditFile, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n', { mode: 0o600 }); } catch (e) { log.error?.(`audit write failed: ${e.message}`); }
+  }
 
   const apps = () => listApps(settings.get(), discover(nginxDir));
   function run() {
@@ -34,14 +51,38 @@ export function createApp({ token, settings, nginxDir = '/etc/nginx', dashboardF
 
   const handler = async (req, res) => {
     try {
-      const route = new URL(req.url, 'http://local').pathname.replace(/\/+$/, '');
+      const url = new URL(req.url, 'http://local');
+      const route = url.pathname.replace(/\/+$/, '');
       // Internal: reachable only on the hub's Docker network (never published).
-      if (req.method === 'GET' && route === '/metrics') return send(res, 200, metrics([...results.values()]), 'text/plain; version=0.0.4');
+      if (req.method === 'GET' && route === '/metrics') return send(res, 200, metrics([...results.values()]) + (procs ? processMetrics(procs.processes) : ''), 'text/plain; version=0.0.4');
 
       const given = Buffer.from(String(req.headers['x-module-token'] ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) return send(res, 401, { error: 'Not authorised' });
       if (req.method === 'GET' && route === '/api/status') {
-        return send(res, 200, { settings: settings.get(), checkedAt: lastAt, apps: apps().map((a) => ({ ...a, result: a.hidden ? null : results.get(a.url) ?? null })) });
+        const ports = sitePorts(nginxDir);
+        return send(res, 200, { settings: settings.get(), checkedAt: lastAt, apps: apps().map((a) => ({ ...a, result: a.hidden ? null : results.get(a.url) ?? null, backend: backendOf(a.url, ports.get(a.url)) })) });
+      }
+      if (req.method === 'GET' && route === '/api/processes') {
+        if (url.searchParams.get('refresh')) await refreshProcesses();
+        if (!procs) await refreshProcesses();
+        return send(res, 200, procs ? { available: procs.available, errors: procs.errors, at: procs.at, processes: procs.processes.map(({ pid, ports, ...p }) => p) } : { available: {}, errors: {}, at: null, processes: [] });
+      }
+      const m = /^\/api\/processes\/(pm2|docker|systemd)\/([^/]+)\/(start|stop|restart)$/.exec(route);
+      if (req.method === 'POST' && m) {
+        if (!host) return send(res, 404, { error: 'Process control is off' });
+        const [, kind, id, action] = m;
+        const user = req.headers['x-grafana-user'] ?? 'unknown';
+        const current = (await refreshProcesses())?.processes ?? [];
+        try {
+          const p = await host.act(kind, decodeURIComponent(id), action, current);
+          audit({ user, kind, name: p.name, action, ok: true });
+          log.info?.(`${action} ${kind} ${p.name} by ${user}`);
+        } catch (e) {
+          audit({ user, kind, id: decodeURIComponent(id), action, ok: false, error: e.message });
+          throw e.status ? e : Object.assign(e, { status: 502 });
+        }
+        await refreshProcesses();
+        return send(res, 200, { ok: true });
       }
       if (req.method === 'PUT' && route === '/api/settings') {
         const s = settings.save(await readJson(req));
@@ -59,9 +100,11 @@ export function createApp({ token, settings, nginxDir = '/etc/nginx', dashboardF
   };
   handler.start = () => {
     if (dashboardFile) { fs.writeFileSync(`${dashboardFile}.tmp`, JSON.stringify(dashboard(), null, 2)); fs.renameSync(`${dashboardFile}.tmp`, dashboardFile); }
-    schedule(); return run();
+    schedule();
+    if (host) { refreshProcesses(); procTimer = setInterval(refreshProcesses, 60000); procTimer.unref?.(); }
+    return run();
   };
-  handler.stop = () => clearInterval(timer);
+  handler.stop = () => { clearInterval(timer); clearInterval(procTimer); };
   return handler;
 }
 
@@ -73,6 +116,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     settings: createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json'),
     nginxDir: process.env.NGINX_DIR ?? '/etc/nginx',
     dashboardFile: process.env.DASHBOARD_FILE ?? '/dashboards/hosted-apps.json',
+    // Process view/control needs the container's root access to the host (see compose.yaml). HOST_CONTROL=off disables it.
+    host: process.env.HOST_CONTROL === 'off' ? null : createHost({ own: process.env.HUB_PROJECT ?? 'admin-hub' }),
+    auditFile: process.env.AUDIT_FILE ?? '/data/actions.jsonl',
   });
   const host = process.env.HOST ?? '0.0.0.0', port = Number(process.env.PORT ?? 3046);
   http.createServer(app).listen(port, host, () => { console.log(`hosted-apps listening on ${host}:${port}`); app.start(); });

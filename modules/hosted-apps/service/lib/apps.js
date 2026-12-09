@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 
-// Hostnames from server_name in sites-enabled/ and conf.d/ (comments ignored). https if that
-// server block listens on 443. www.<host> is skipped when <host> exists.
-export function discover(dir) {
+// Sites from server_name in sites-enabled/ and conf.d/ (comments ignored): https if that server
+// block listens on 443; local ports it proxies to (proxy_pass to 127.0.0.1/localhost, or an upstream).
+function servers(dir) {
   const hosts = new Map();
   for (const sub of ['sites-enabled', 'conf.d']) {
     let names = [];
@@ -13,21 +13,37 @@ export function discover(dir) {
     for (const f of names) {
       if (sub === 'conf.d' && !f.endsWith('.conf')) continue;
       let text;
-      try { text = fs.readFileSync(path.join(dir, sub, f), 'utf8'); } catch { continue; } // dangling symlink, folder
-      for (const block of text.replace(/#.*$/gm, '').split(/\bserver\s*\{/).slice(1)) {
+      try { text = fs.readFileSync(path.join(dir, sub, f), 'utf8').replace(/#.*$/gm, ''); } catch { continue; } // dangling symlink, folder
+      const upstreams = new Map([...text.matchAll(/\bupstream\s+(\S+)\s*\{([^}]*)\}/g)].map(([, n, body]) => [n, [...body.matchAll(/\bserver\s+(?:127\.0\.0\.1|localhost|\[::1\])?:(\d+)/g)].map((m) => Number(m[1]))]));
+      for (const block of text.split(/\bserver\s*\{/).slice(1)) {
         const https = /\blisten\s[^;]*\b443\b/.test(block);
+        const ports = new Set();
+        for (const [, target] of block.matchAll(/\bproxy_pass\s+https?:\/\/([^/;\s]+)/g)) {
+          const local = /^(?:127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):(\d+)$/.exec(target);
+          if (local) ports.add(Number(local[1]));
+          else for (const p of upstreams.get(target) ?? []) ports.add(p);
+        }
         for (const [, list] of block.matchAll(/\bserver_name\s+([^;]+);/g)) {
-          for (const h of list.split(/\s+/)) {
-            if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(h) || /^[\d.]+$/.test(h)) continue;
-            hosts.set(h.toLowerCase(), hosts.get(h.toLowerCase()) || https);
+          for (const raw of list.split(/\s+/)) {
+            const h = raw.toLowerCase();
+            if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) || /^[\d.]+$/.test(h)) continue;
+            const s = hosts.get(h) ?? { https: false, ports: new Set() };
+            s.https ||= https;
+            for (const p of ports) s.ports.add(p);
+            hosts.set(h, s);
           }
         }
       }
     }
   }
+  // www.<host> is skipped when <host> exists.
   return [...hosts].filter(([h]) => !(h.startsWith('www.') && hosts.has(h.slice(4))))
-    .map(([h, https]) => `${https ? 'https' : 'http'}://${h}/`).sort();
+    .map(([h, s]) => ({ url: `${s.https ? 'https' : 'http'}://${h}/`, ports: [...s.ports].sort((x, y) => x - y) }))
+    .sort((x, y) => x.url.localeCompare(y.url));
 }
+
+export const discover = (dir) => servers(dir).map((s) => s.url);
+export const sitePorts = (dir) => new Map(servers(dir).map((s) => [s.url, s.ports]));
 
 function checkUrl(u) {
   let x;
@@ -115,6 +131,18 @@ export function metrics(results) {
   return out.join('\n') + '\n';
 }
 
+export function processMetrics(processes) {
+  const out = [];
+  const series = (name, help, pick) => {
+    out.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`);
+    for (const p of processes) { const v = pick(p); if (v != null) out.push(`${name}{kind="${label(p.kind)}",name="${label(p.name)}"} ${v}`); }
+  };
+  series('hosted_process_up', '1 if the PM2 app, container or service is running.', (p) => (p.ok ? 1 : 0));
+  series('hosted_process_failed', '1 if it crashed or failed (PM2 errored, container restarting/unhealthy/exited with an error, unit failed).', (p) => (p.failed ? 1 : 0));
+  series('hosted_process_restarts', 'Restart count (PM2 and systemd).', (p) => p.restarts);
+  return out.join('\n') + '\n';
+}
+
 const q = (refId, expr, legendFormat = '{{app}}', extra = {}) => ({ refId, expr, legendFormat, datasource: { type: 'prometheus', uid: 'prometheus' }, ...extra });
 
 export function dashboard() {
@@ -122,7 +150,7 @@ export function dashboard() {
   return {
     uid: 'hosted-apps', title: 'Hosted apps', tags: ['admin-hub'], editable: false, refresh: '1m', schemaVersion: 39,
     time: { from: 'now-24h', to: 'now' },
-    links: [{ title: 'Hosted apps settings', type: 'link', url: '/a/yousufbasir-hostedapps-app', icon: 'dashboard' }],
+    links: [{ title: 'Hosted apps settings', type: 'link', url: '/a/yousufbasir-hostedapps-app', icon: 'dashboard' }, { title: 'Processes', type: 'link', url: '/a/yousufbasir-hostedapps-app?tab=processes', icon: 'bolt' }],
     panels: [
       {
         id: 1, type: 'table', title: 'Apps', gridPos: { x: 0, y: 0, w: 24, h: 12 },
@@ -155,13 +183,37 @@ export function dashboard() {
         options: { showHeader: true, cellHeight: 'sm' },
       },
       {
-        id: 2, type: 'state-timeline', title: 'Up / down', gridPos: { x: 0, y: 12, w: 24, h: 10 },
+        id: 4, type: 'table', title: 'Processes', gridPos: { x: 0, y: 12, w: 24, h: 10 },
+        targets: [
+          table('A', 'max by (kind, name) (hosted_process_up + 2 * hosted_process_failed)'),
+          table('B', 'max by (kind, name) (hosted_process_restarts)'),
+          table('C', 'max by (kind, name) (increase(hosted_process_restarts[24h]))'),
+        ],
+        transformations: [
+          { id: 'merge', options: {} },
+          { id: 'organize', options: { excludeByName: { Time: true }, indexByName: { kind: 0, name: 1, 'Value #A': 2, 'Value #C': 3, 'Value #B': 4 },
+            renameByName: { kind: 'Kind', name: 'Name', 'Value #A': 'State', 'Value #C': 'Restarts 24h', 'Value #B': 'Restarts' } } },
+          { id: 'sortBy', options: { sort: [{ field: 'State', desc: true }] } },
+        ],
+        fieldConfig: {
+          defaults: { custom: { align: 'auto', cellOptions: { type: 'auto' } } },
+          overrides: [
+            { matcher: { id: 'byName', options: 'State' }, properties: [{ id: 'mappings', value: [{ type: 'value', options: { 0: { text: 'Stopped', color: 'text' }, 1: { text: 'Running', color: 'green' }, 2: { text: 'Failed', color: 'red' }, 3: { text: 'Failed', color: 'red' } } }] }, { id: 'custom.cellOptions', value: { type: 'color-background', mode: 'basic' } }, { id: 'custom.width', value: 100 }] },
+            { matcher: { id: 'byName', options: 'Restarts 24h' }, properties: [{ id: 'decimals', value: 0 }, { id: 'thresholds', value: { mode: 'absolute', steps: [{ color: 'text', value: null }, { color: 'orange', value: 1 }, { color: 'red', value: 5 }] } }, { id: 'custom.cellOptions', value: { type: 'color-text' } }, { id: 'custom.width', value: 120 }] },
+            { matcher: { id: 'byName', options: 'Restarts' }, properties: [{ id: 'custom.width', value: 100 }] },
+            { matcher: { id: 'byName', options: 'Kind' }, properties: [{ id: 'custom.width', value: 100 }] },
+          ],
+        },
+        options: { showHeader: true, cellHeight: 'sm' },
+      },
+      {
+        id: 2, type: 'state-timeline', title: 'Up / down', gridPos: { x: 0, y: 22, w: 24, h: 10 },
         targets: [q('A', 'hosted_app_up')],
         fieldConfig: { defaults: { mappings: [{ type: 'value', options: { 0: { text: 'Down', color: 'red' }, 1: { text: 'Up', color: 'green' } } }], custom: { fillOpacity: 80, lineWidth: 0 } }, overrides: [] },
         options: { showValue: 'never', mergeValues: true, rowHeight: 0.8, legend: { showLegend: false } },
       },
       {
-        id: 3, type: 'timeseries', title: 'Response time', gridPos: { x: 0, y: 22, w: 24, h: 9 },
+        id: 3, type: 'timeseries', title: 'Response time', gridPos: { x: 0, y: 32, w: 24, h: 9 },
         targets: [q('A', 'hosted_app_response_seconds')],
         fieldConfig: { defaults: { unit: 's', custom: { lineWidth: 1, fillOpacity: 0, spanNulls: true } }, overrides: [] },
         options: { legend: { displayMode: 'list', placement: 'bottom' }, tooltip: { mode: 'multi', sort: 'desc' } },
