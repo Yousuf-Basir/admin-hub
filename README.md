@@ -56,8 +56,40 @@ off the server), Connect Google Drive, choose time/time zone/how many to keep. T
 created (`drive.file`) and uploads to the folder "Admin hub backups". Each `.ahb` file is tar.gz of `data/` and
 `secrets/` (SQLite copied consistently; not Prometheus history, generated config or the backup module's own
 Google connection), encrypted with scrypt + AES-256-GCM. Old backups are deleted only after a new one is uploaded and its
-checksum matches. Restore on a fresh checkout: `sudo node modules/backup/service/restore.mjs <file.ahb> .` (asks for the
-passphrase), copy or recreate `.env`, `docker compose up -d`, then reconnect Drive.
+checksum matches.
+
+### Restore from a backup
+
+Use this when the server is gone or you are moving to a new machine. You need the `.ahb` file from the
+Drive folder "Admin hub backups", your backup passphrase, Docker, and Node.js 22.5+ on the new machine.
+
+1. Get the code and the newest backup:
+   ```sh
+   git clone git@github.com:Yousuf-Basir/admin-hub.git && cd admin-hub
+   # download the newest admin-hub-backup-<date>.ahb from Google Drive into this folder
+   ```
+2. Restore it (as root, so files get their original owners). It asks for the passphrase without showing it:
+   ```sh
+   sudo node modules/backup/service/restore.mjs admin-hub-backup-<date>.ahb .
+   ```
+   This unpacks `data/` (vault, passkeys, Grafana, module settings) and `secrets/` (vault key, tokens, passwords).
+   It refuses to overwrite an existing vault; add `--force` to replace one on purpose. For scripts, the
+   passphrase can be passed as `BACKUP_PASSPHRASE=… sudo -E node …` instead of typing it.
+3. Recreate `.env` (copy your old one, or start from `.env.example`: domain, `MEDIA_DIR`, sign-in settings), then:
+   ```sh
+   docker compose up -d
+   ```
+4. Sign in as before (passkeys and the `admin` password come back with the backup). On the Backup page,
+   click Connect Google Drive again; the Google connection is not part of the backup.
+
+Not in a backup: Prometheus history (charts start empty), `.env`, `compose.override.yaml`, and the Backup
+module's own Google connection. A wrong passphrase or a damaged file stops with "Wrong passphrase or damaged file"
+and changes nothing.
+
+**What an `.ahb` file is:** "admin hub backup", a `.tar.gz` of `data/` and `secrets/`, encrypted. Layout:
+`AHB1` (4 bytes) · scrypt salt (16, N=2^15 r=8 p=1) · AES-256-GCM IV (12) · auth tag (16) · ciphertext. Only
+the restore script (or `decrypt()` in `modules/backup/service/lib/archive.js`) opens it; to just unpack it
+somewhere without restoring, run the script with any empty folder that contains a `compose.yaml` as the target.
 
 ## Vault
 
