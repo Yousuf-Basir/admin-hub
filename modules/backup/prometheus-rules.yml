@@ -1,0 +1,10 @@
+groups:
+  - name: backup
+    rules:
+      - alert: BackupMissing
+        expr: backup_configured == 1 and (time() - backup_last_success_timestamp_seconds > 26 * 3600)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: No successful backup to Google Drive in the last 26 hours

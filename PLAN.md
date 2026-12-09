@@ -11,7 +11,7 @@
 ## Next
 
 - (done 2026-12-08) eNote deleted: PM2, nginx, DNS, all four folders, Hermes trusted dir; skills now point to the Vault.
-- Encrypted scheduled Vault backup (off-server).
+- (built 2026-12-09) Backup module: encrypted daily backup to Google Drive at 04:00 Asia/Dhaka, keep 2. Owner to set passphrase + connect Drive.
 - (done) Media cleanup + Disk usage settings links on the home dashboard.
 
 ## Future modules

@@ -1,0 +1,37 @@
+# Backup: encrypted daily backup of data/ and secrets/ to the owner's Google Drive.
+# Set up on the Backup page (Google OAuth client, passphrase, time, how many to keep).
+services:
+  backup:
+    image: node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+    restart: unless-stopped
+    user: '0:0'
+    cap_drop: [ALL]
+    # Read every module's files (owned by different users), keep their owners in the archive and
+    # clean up the staging copy. The hub folders are mounted read-only, so this grants no write access to them.
+    cap_add: [DAC_OVERRIDE, CHOWN]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    working_dir: /app
+    command: ['node', 'server.js']
+    environment:
+      PORT: '3045'
+      HUB_DIR: /hub
+      TMPDIR: /tmp
+      SETTINGS_FILE: /data/settings.json
+      HISTORY_FILE: /data/history.json
+      TOKEN_FILE: /run/hub-secrets/modules/backup.token
+      GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3040/}
+    volumes:
+      - ./service:/app:ro
+      - ../../data:/hub/data:ro
+      - ../../secrets:/hub/secrets:ro
+      - ../../secrets:/run/hub-secrets:ro
+      - ../../data/backup:/data
+    logging:
+      driver: json-file
+      options: { max-size: '5m', max-file: '2' }

@@ -1,0 +1,10 @@
+{
+  "id": "backup",
+  "name": "Backup",
+  "plugin": "yousufbasir-backup-app",
+  "uid": 0,
+  "gid": 0,
+  "metrics": {
+    "target": "backup:3045"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "type": "app",
+  "name": "Backup",
+  "id": "yousufbasir-backup-app",
+  "info": {
+    "description": "Encrypted daily backups of the admin hub to Google Drive.",
+    "author": {
+      "name": "Yousuf Basir"
+    },
+    "keywords": [
+      "backup",
+      "google drive"
+    ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "1.0.1",
+    "updated": "2026-12-09"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Backup",
+      "path": "/a/yousufbasir-backup-app",
+      "role": "Admin",
+      "action": "plugins.app:access",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "routes": [
+    {
+      "path": "api/*",
+      "url": "http://backup:3045/api",
+      "reqRole": "Admin",
+      "headers": [
+        {
+          "name": "X-Module-Token",
+          "content": "{{ .SecureJsonData.serviceToken }}"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}

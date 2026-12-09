@@ -2,7 +2,7 @@
 
 Self-hosted admin home: Grafana with system monitoring plus self-built app pages (modules), packaged
 as one Docker Compose project. `docker compose up -d` on a fresh machine gives Grafana, the home
-dashboard, an empty Vault, Media cleanup and Disk usage, with all secrets created automatically.
+dashboard, an empty Vault, Media cleanup, Disk usage and Backup, with all secrets created automatically.
 
 ## Quick start (any Linux machine with Docker)
 
@@ -13,7 +13,7 @@ docker compose up -d
 ```
 
 Open http://localhost:3040 and sign in as `admin` with the password in `secrets/grafana_admin_password`.
-Then set up the modules from their pages (Media cleanup → Settings, Disk usage).
+Then set up the modules from their pages (Backup, Media cleanup → Settings, Disk usage).
 
 ## Layout
 
@@ -29,6 +29,7 @@ data/  secrets/         created on first start, never in git
 
 | Module | Page | Service | What it does |
 | --- | --- | --- | --- |
+| `backup` | Backup | `backup:3045` | Encrypted daily backup of `data/` + `secrets/` to your Google Drive (OAuth, `drive.file` scope), keeps the newest N, restore script |
 | `disk-usage` | Disk usage | `disk-usage:3044` | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
 | `media-cleanup` | Media cleanup | `media-cleanup:3041` | Find and delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk; Settings tab for folders and app keys |
 | `vault` | Vault | `vault:3043` | Encrypted credential store; optional AI formatting of pasted notes; MCP server for Hermes |
@@ -47,10 +48,21 @@ it creates missing secrets and data folders and generates Grafana and Prometheus
 - After editing a page's `module.js`, bump `info.version` in its `plugin.json`, then `docker compose restart grafana`.
 - Tests: `cd modules/<id>/service && node --test test/*.test.js` (Node 22.5+; temporary folders only).
 
+## Backup
+
+Backup page: paste a Google OAuth client (Web application; redirect URI shown on the page,
+`<GRAFANA_ROOT_URL>api/plugin-proxy/yousufbasir-backup-app/api/oauth/callback`), set a passphrase (keep a copy
+off the server), Connect Google Drive, choose time/time zone/how many to keep. The app can only see files it
+created (`drive.file`) and uploads to the folder "Admin hub backups". Each `.ahb` file is tar.gz of `data/` and
+`secrets/` (SQLite copied consistently; not Prometheus history, generated config or the backup module's own
+Google connection), encrypted with scrypt + AES-256-GCM. Old backups are deleted only after a new one is uploaded and its
+checksum matches. Restore on a fresh checkout: `sudo node modules/backup/service/restore.mjs <file.ahb> .` (asks for the
+passphrase), copy or recreate `.env`, `docker compose up -d`, then reconnect Drive.
+
 ## Vault
 
 Encrypted SQLite store `data/vault/vault.sqlite`; values are AES-256-GCM per entry under `secrets/vault_key`.
-**Back up both together**, wrapped in a passphrase (`tar czf - data/vault secrets/vault_key modules/vault/service | gpg -c > vault-backup.tgz.gpg`).
+The Backup module includes both in every backup; for a manual copy wrap them in a passphrase (`tar czf - data/vault secrets/vault_key modules/vault/service | gpg -c > vault-backup.tgz.gpg`).
 To read a backup anywhere with Node 22.5+:
 
 ```sh
