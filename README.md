@@ -102,7 +102,27 @@ node -e 'import("./modules/vault/service/lib/store.js").then(({openVault,loadKey
 ```
 
 - Hermes MCP (on the host): `hermes mcp add vault --command /usr/bin/node --args <repo>/modules/vault/service/mcp.js`.
-  Tools: search (metadata only), get, add, update (fields replace the whole list), delete. Audit actor `hermes-agent`.
+  Tools: search (metadata only), get, add, update (fields replace the whole list), delete.
+
+### Connect AI agents to the Vault (MCP)
+
+The MCP server ships with the package (`modules/vault/service/mcp.js`) but each agent registers it once. It runs
+as a local process started by the agent and reads `data/vault/vault.sqlite` + `secrets/vault_key` directly, so:
+the agent must run **on the same machine**, Node.js 22.5+ must be installed on the host, and the agent's user
+must be able to read those two files (root-owned on Linux). Replace `/path/admin-hub` below:
+
+```sh
+# Hermes
+hermes mcp add vault --command node --args /path/admin-hub/modules/vault/service/mcp.js --agent hermes
+# Claude Code
+claude mcp add vault --scope user -- node /path/admin-hub/modules/vault/service/mcp.js --agent claude
+# Codex
+codex mcp add vault -- node /path/admin-hub/modules/vault/service/mcp.js --agent codex
+```
+
+`--agent <name>` is the name written to the Vault audit log for that agent (or set `VAULT_AGENT=<name>`).
+Without it, the name the agent reports when it connects is used (e.g. `claude-code`), else `mcp-agent`.
+Agents on another computer can't use it yet (see PLAN.md).
 - AI formatting: set `VAULT_AI_URL`/`VAULT_AI_MODEL` in `.env` and the bearer token in `secrets/vault_ai_token`
   (an OpenAI-compatible chat API). The pasted text, secrets included, is sent to that API. Hidden when not set.
 - Audit: `SELECT * FROM audit ORDER BY rowid DESC` in the vault database (actions and titles only).

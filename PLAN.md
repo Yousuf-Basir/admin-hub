@@ -19,3 +19,10 @@
 - Hosted apps: inventory from nginx, Docker, PM2 and systemd; HTTP health, latency and TLS expiry; alerts.
 - Downloads: qBittorrent progress, speed, ETA and status; download completion separate from library import.
 - Movies: search through the existing Movies app; searching separate from starting downloads.
+
+## Future work
+
+- **Vault for agents on another computer** (e.g. Claude Code on the Windows laptop): today the MCP is a local
+  process that opens the database file, so only agents on this server can use it. Add a network MCP endpoint in the
+  vault module (Streamable HTTP over HTTPS at the hub's domain, per-agent access tokens created and revoked on the
+  Vault page, agent name taken from the token for the audit log, rate limits), plus README setup for remote clients.

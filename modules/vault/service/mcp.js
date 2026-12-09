@@ -10,7 +10,13 @@ const vault = openVault({
   file: process.env.VAULT_DB ?? `${BASE}data/vault/vault.sqlite`,
   key: loadKey(process.env.VAULT_KEY_FILE ?? `${BASE}secrets/vault_key`),
 });
-const WHO = 'hermes-agent';
+// Name recorded in the audit log for this agent: `--agent <name>` or VAULT_AGENT, otherwise the
+// name the MCP client reports when it connects (e.g. claude-code, codex-mcp-client), else "mcp-agent".
+const argAt = process.argv.indexOf('--agent');
+const configured = (argAt > 0 ? process.argv[argAt + 1] : process.env.VAULT_AGENT) ?? '';
+const clean = (n) => String(n ?? '').trim().replace(/[^A-Za-z0-9._@-]+/g, '-').slice(0, 40);
+if (configured && !clean(configured)) throw new Error('--agent needs a name such as claude or codex');
+let WHO = clean(configured) || 'mcp-agent';
 
 const fieldSchema = {
   type: 'array', minItems: 1,
@@ -45,6 +51,7 @@ function handle(msg) {
   const { id, method, params } = msg;
   if (id === undefined) return; // notifications
   if (method === 'initialize') {
+    if (!configured && params?.clientInfo?.name) WHO = clean(params.clientInfo.name) || WHO;
     return send({ id, result: { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'yousuf-vault', version: '1.0.0' } } });
   }
   if (method === 'ping') return send({ id, result: {} });

@@ -105,5 +105,25 @@ test('MCP server speaks JSON-RPC over stdio and performs CRUD', async () => {
     assert.equal((await tool('search', {})).data.entries.length, 0);
   } finally { child.stdin.end(); await new Promise((r) => child.on('exit', r)); }
   const audit = new DatabaseSync(db).prepare('SELECT actor, action FROM audit').all();
-  assert.ok(audit.length && audit.every((r) => r.actor === 'hermes-agent'));
+  assert.ok(audit.length && audit.every((r) => r.actor === 't'), 'without a setting, the client name from initialize is recorded');
+});
+
+test('MCP audit name: --agent wins over the client name; VAULT_AGENT works too', async () => {
+  const dir = tmp();
+  const keyFile = path.join(dir, 'key');
+  fs.writeFileSync(keyFile, randomBytes(32).toString('base64'));
+  const db = path.join(dir, 'v.sqlite');
+  const run = (args, env = {}) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [new URL('../mcp.js', import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH, VAULT_DB: db, VAULT_KEY_FILE: keyFile, ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; if (out.split('\n').filter(Boolean).length >= 2) child.stdin.end(); });
+    child.on('exit', resolve);
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } } }) + '\n');
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'search', arguments: {} } }) + '\n');
+  });
+  await run(['--agent', 'codex']);
+  await run([], { VAULT_AGENT: 'hermes' });
+  await run([]);
+  const actors = new DatabaseSync(db).prepare('SELECT actor FROM audit ORDER BY rowid').all().map((r) => r.actor);
+  assert.deepEqual(actors, ['codex', 'hermes', 'claude-code']);
 });
