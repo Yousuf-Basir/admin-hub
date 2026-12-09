@@ -23,7 +23,7 @@ export function createUpstream({ settings, timeoutMs = 15000 }) {
 
   async function request(app, route, options = {}) {
     const c = conf(app);
-    if (!c.url) throw new Error(`${NAME[app]} is not set up (Media cleanup → Settings)`);
+    if (!c.url) throw new Error(`${NAME[app]} is not set up (Media Manager → Settings)`);
     const base = c.url.replace(/\/+$/, '');
     if (app === 'qb' && (!qbCookie || qbFor !== [base, c.username, c.password].join('\n'))) await qbLogin(c, base);
     const auth = {

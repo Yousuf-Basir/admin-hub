@@ -422,7 +422,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     if (view.name === 'downloads') body = h(Downloads, { st: st });
     else if (view.name === 'settings') body = h(Settings, { st: st, saved: function () { setItems(null); load(); } });
     else if (view.name === 'detail') body = h(Detail, { st: st, id: view.id, remove: remove, back: function () { setView({ name: 'list' }); } });
-    else if (needsSetup) body = h(ui.Alert, { severity: 'info', title: 'Set up Media cleanup first' }, 'Choose your media folders and connect your media apps in Settings.', h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', icon: 'cog', onClick: function () { setView({ name: 'settings' }); } }, 'Open Settings')));
+    else if (needsSetup) body = h(ui.Alert, { severity: 'info', title: 'Set up Media Manager first' }, 'Choose your media folders and connect your media apps in Settings.', h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', icon: 'cog', onClick: function () { setView({ name: 'settings' }); } }, 'Open Settings')));
     else if (error) body = h(ui.Alert, { severity: 'error', title: 'Could not read the media stack' }, error, h('div', { style: { marginTop: 8 } }, h(ui.Button, { size: 'sm', onClick: load }, 'Try again')));
     else if (!items) body = h(ui.LoadingPlaceholder, { text: 'Reading Radarr, Sonarr, qBittorrent, Jellyfin and the disk…' });
     else body = h(List, { st: st, items: items, reload: function () { setItems(null); load(); }, remove: remove, open: function (id) { setView({ name: 'detail', id: id }); } });

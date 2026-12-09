@@ -73,7 +73,7 @@ export function createDownloads(up, { cacheMs = 15000, now = () => Date.now() } 
   }
 
   async function list() {
-    if (!up.has('qb')) throw fail('qBittorrent is not set up (Media cleanup → Settings)', 409);
+    if (!up.has('qb')) throw fail('qBittorrent is not set up (Media Manager → Settings)', 409);
     const [torrents, transfer, a] = await Promise.all([up.request('qb', '/api/v2/torrents/info'), up.request('qb', '/api/v2/transfer/info'), arrState()]);
     const items = (torrents ?? []).map((t) => item(t, a)).sort((x, y) => (x.done - y.done) || (y.addedAt ?? '').localeCompare(x.addedAt ?? ''));
     return {

@@ -140,7 +140,7 @@ export function dashboard(settings, base) {
   ].join(' ');
   // Shortcuts to the pages that act on what this dashboard shows (top bar and the donut's link menu).
   const link = (title, url, icon) => ({ title, url, icon, type: 'link', asDropdown: false, includeVars: false, keepTime: false, targetBlank: false, tooltip: '', tags: [] });
-  d.links = [link('Hosted apps', '/d/hosted-apps', 'bolt'), link('Media cleanup', '/a/yousufbasir-mediacleanup-app', 'external link'), link('Disk usage settings', '/a/yousufbasir-diskusage-app', 'dashboard')];
-  pie.links = [{ title: 'Media cleanup', url: '/a/yousufbasir-mediacleanup-app' }, { title: 'Disk usage settings', url: '/a/yousufbasir-diskusage-app' }];
+  d.links = [link('Hosted apps', '/d/hosted-apps', 'bolt'), link('Media Manager', '/a/yousufbasir-mediacleanup-app', 'external link'), link('Disk usage settings', '/a/yousufbasir-diskusage-app', 'dashboard')];
+  pie.links = [{ title: 'Media Manager', url: '/a/yousufbasir-mediacleanup-app' }, { title: 'Disk usage settings', url: '/a/yousufbasir-diskusage-app' }];
   return d;
 }

@@ -1,6 +1,6 @@
 {
   "type": "app",
-  "name": "Media cleanup",
+  "name": "Media Manager",
   "id": "yousufbasir-mediacleanup-app",
   "info": {
     "description": "Find and delete movies and series across the media stack, and follow downloads: qBittorrent progress and Radarr/Sonarr import.",
@@ -16,13 +16,13 @@
       "small": "img/logo.svg",
       "large": "img/logo.svg"
     },
-    "version": "1.1.1",
+    "version": "1.2.1",
     "updated": "2026-12-09"
   },
   "includes": [
     {
       "type": "page",
-      "name": "Media cleanup",
+      "name": "Media Manager",
       "path": "/a/yousufbasir-mediacleanup-app",
       "role": "Admin",
       "action": "plugins.app:access",

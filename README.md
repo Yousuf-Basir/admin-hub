@@ -13,7 +13,7 @@ docker compose up -d
 ```
 
 Open http://localhost:3040 and sign in as `admin` with the password in `secrets/grafana_admin_password`.
-Then set up the modules from their pages (Backup, Media cleanup → Settings, Disk usage).
+Then set up the modules from their pages (Backup, Media Manager → Settings, Disk usage).
 
 ## Layout
 
@@ -49,10 +49,10 @@ it creates missing secrets and data folders and generates Grafana and Prometheus
 - After editing a page's `module.js`, bump `info.version` in its `plugin.json`, then `docker compose restart grafana`.
 - Tests: `cd modules/<id>/service && node --test test/*.test.js` (Node 22.5+; temporary folders only).
 
-## Downloads (Media cleanup → Downloads)
+## Downloads (Media Manager → Downloads)
 
 qBittorrent downloads with progress, speed, ETA, seeds/peers and totals, refreshed every 3 s; uses the
-qBittorrent/Radarr/Sonarr connections from Media cleanup → Settings. Downloading and importing are separate:
+qBittorrent/Radarr/Sonarr connections from Media Manager → Settings. Downloading and importing are separate:
 a finished download managed by Radarr/Sonarr (by its qBittorrent category) shows Imported, Importing, Waiting
 to import, Import blocked (with Radarr/Sonarr's reason), Import failed or Not imported; other downloads show
 "Not from Radarr/Sonarr". Pause/resume (qBittorrent 4 and 5), remove with or without its files (asks first;
