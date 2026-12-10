@@ -12,7 +12,7 @@ export function createApp({ token, settings, base, hostRoot = '/host', dashboard
 
   function writeDashboard() {
     if (!dashboardFile) return;
-    const text = JSON.stringify(dashboard(settings.get(), base), null, 2);
+    const text = JSON.stringify(dashboard(settings.get(), base, new Set((process.env.DISABLED_MODULES ?? '').split(',').map((x) => x.trim()).filter(Boolean))), null, 2);
     fs.writeFileSync(`${dashboardFile}.tmp`, text);
     fs.renameSync(`${dashboardFile}.tmp`, dashboardFile);
   }

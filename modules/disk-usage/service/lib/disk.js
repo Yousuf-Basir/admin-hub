@@ -114,7 +114,7 @@ export function metrics(result) {
 }
 
 // Home dashboard: CPU/RAM/network gauges + a donut with one slice per category, Other and Free.
-export function dashboard(settings, base) {
+export function dashboard(settings, base, disabled = new Set()) {
   const d = structuredClone(base);
   const mbps = settings.network.speedMbps * 1e6;
   const net = d.panels[2];
@@ -140,7 +140,8 @@ export function dashboard(settings, base) {
   ].join(' ');
   // Shortcuts to the pages that act on what this dashboard shows (top bar and the donut's link menu).
   const link = (title, url, icon) => ({ title, url, icon, type: 'link', asDropdown: false, includeVars: false, keepTime: false, targetBlank: false, tooltip: '', tags: [] });
-  d.links = [link('Hosted apps', '/d/hosted-apps', 'bolt'), link('Media Manager', '/a/yousufbasir-mediacleanup-app', 'external link'), link('Disk usage settings', '/a/yousufbasir-diskusage-app', 'dashboard')];
-  pie.links = [{ title: 'Media Manager', url: '/a/yousufbasir-mediacleanup-app' }, { title: 'Disk usage settings', url: '/a/yousufbasir-diskusage-app' }];
+  const on = (m) => !disabled.has(m);
+  d.links = [on('hosted-apps') && link('Hosted apps', '/d/hosted-apps', 'bolt'), on('media-cleanup') && link('Media Manager', '/a/yousufbasir-mediacleanup-app', 'external link'), link('Disk usage settings', '/a/yousufbasir-diskusage-app', 'dashboard')].filter(Boolean);
+  pie.links = [on('media-cleanup') && { title: 'Media Manager', url: '/a/yousufbasir-mediacleanup-app' }, { title: 'Disk usage settings', url: '/a/yousufbasir-diskusage-app' }].filter(Boolean);
   return d;
 }

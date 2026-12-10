@@ -109,7 +109,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * (1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"})",
+          "expr": "100 * (1 - (node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"} or (node_memory_free_bytes{job=\"node\"} + node_memory_inactive_bytes{job=\"node\"} + node_memory_purgeable_bytes{job=\"node\"}) / node_memory_total_bytes{job=\"node\"}))",
           "legendFormat": "RAM",
           "instant": true,
           "range": false

@@ -52,6 +52,8 @@ test('dashboard follows the settings: slices, colours and network interface', ()
   assert.equal(d.uid, 'system-storage');
   assert.deepEqual(d.links.map((l) => [l.title, l.url]), [['Hosted apps', '/d/hosted-apps'], ['Media Manager', '/a/yousufbasir-mediacleanup-app'], ['Disk usage settings', '/a/yousufbasir-diskusage-app']]);
   assert.equal(pie.links[0].title, 'Media Manager');
+  const off = dashboard(validate({}), base, new Set(['media-cleanup']));
+  assert.deepEqual(off.links.map((l) => l.title), ['Hosted apps', 'Disk usage settings']); // no links to a module turned off
 });
 
 function caller(handler, token) {

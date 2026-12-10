@@ -117,7 +117,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     nginxDir: process.env.NGINX_DIR ?? '/etc/nginx',
     dashboardFile: process.env.DASHBOARD_FILE ?? '/dashboards/hosted-apps.json',
     // Process view/control needs the container's root access to the host (see compose.yaml). HOST_CONTROL=off disables it.
-    host: process.env.HOST_CONTROL === 'off' ? null : createHost({ own: process.env.HUB_PROJECT ?? 'admin-hub' }),
+    // HOST_CONTROL: on (PM2, Docker, systemd) | docker (containers only, e.g. macOS) | off.
+    host: process.env.HOST_CONTROL === 'off' ? null : createHost({ own: process.env.HUB_PROJECT ?? 'admin-hub', dockerOnly: process.env.HOST_CONTROL === 'docker' }),
     auditFile: process.env.AUDIT_FILE ?? '/data/actions.jsonl',
   });
   const host = process.env.HOST ?? '0.0.0.0', port = Number(process.env.PORT ?? 3046);

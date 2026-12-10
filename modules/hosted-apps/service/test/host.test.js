@@ -45,7 +45,7 @@ const CONTAINERS = [
   { Id: 'c3', Names: ['/job'], State: 'exited', Status: 'Exited (1) 2 hours ago', Labels: {}, Ports: [] },
 ];
 
-async function fakeHost({ tools = ['pm2', 'systemctl', 'ss'], socket = true } = {}) {
+async function fakeHost({ tools = ['pm2', 'systemctl', 'ss'], socket = true, dockerOnly = false } = {}) {
   const calls = [];
   const proc = tmp();
   // pid 501 is a child of PM2 app pid 500; pid 900 sits in a systemd unit that is not listed.
@@ -70,7 +70,7 @@ async function fakeHost({ tools = ['pm2', 'systemctl', 'ss'], socket = true } = 
   const sock = path.join(tmp(), 'docker.sock');
   if (socket) { const srv = net.createServer(); await new Promise((r) => srv.listen(sock, r)); srv.unref(); }
   else fs.writeFileSync(sock, ''); // a plain file (what Compose leaves when the host has no Docker) is not Docker
-  return { host: createHost({ exec, docker, dockerSocket: sock, own: 'admin-hub', proc }), calls };
+  return { host: createHost({ exec, docker, dockerSocket: sock, own: 'admin-hub', proc, dockerOnly }), calls };
 }
 
 test('lists PM2, Docker and systemd processes and finds who serves each port', async () => {
@@ -127,4 +127,12 @@ server { listen 443 ssl; server_name b.org; location / { proxy_pass http://10.0.
   assert.deepEqual([...sitePorts(dir)], [['https://a.org/', [3100, 4001, 4002]], ['https://b.org/', []]]);
   assert.deepEqual([...parseSs(SS)], [[3100, 501], [4000, 700], [5000, 900], [3035, 950], [7000, 960]]);
   assert.deepEqual(parseSystemd(SYSTEMD).map((u) => u.id), ['mine.service', 'broken.service', 'docker.service']);
+});
+
+test('Docker-only mode (macOS): containers listed, host tools never run', async () => {
+  const { host, calls } = await fakeHost({ dockerOnly: true });
+  const r = await host.list();
+  assert.deepEqual(r.available, { pm2: false, docker: true, systemd: false });
+  assert.ok(r.processes.every((p) => p.kind === 'docker'));
+  assert.ok(calls.every((c) => c[0] === 'docker'));
 });

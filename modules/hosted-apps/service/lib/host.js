@@ -123,11 +123,12 @@ function ownUnits(proc) {
   try { return fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile() && /^[\w.-]+\.service$/.test(d.name)).map((d) => d.name); } catch { return []; }
 }
 
-export function createHost({ exec = hostExec, docker = dockerApi, dockerSocket = '/var/run/docker.sock', own = '', proc = '/proc' } = {}) {
+// dockerOnly: macOS (Docker runs in a Linux VM whose systemd/PM2 are not the Mac's), so list containers only.
+export function createHost({ exec = hostExec, docker = dockerApi, dockerSocket = '/var/run/docker.sock', own = '', proc = '/proc', dockerOnly = false } = {}) {
   let tools = { checkedAt: 0 };
   async function detect() {
     if (Date.now() - tools.checkedAt < 10 * 60000) return tools;
-    const [pm2, systemctl, ss] = await Promise.all(['pm2', 'systemctl', 'ss'].map((n) => which(exec, n)));
+    const [pm2, systemctl, ss] = dockerOnly ? [null, null, null] : await Promise.all(['pm2', 'systemctl', 'ss'].map((n) => which(exec, n)));
     return (tools = { pm2, systemctl, ss, docker: (() => { try { return fs.statSync(dockerSocket).isSocket(); } catch { return false; } })(), checkedAt: Date.now() });
   }
   const pm2Path = (t) => `${path.dirname(t.pm2)}:${STD_PATH}`; // PM2's `env node` finds the node next to it

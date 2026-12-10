@@ -28,6 +28,9 @@ services:
     environment:
       HUB_GATEWAY: ${HUB_GATEWAY:-172.30.140.1}
       NODE_EXPORTER: ${NODE_EXPORTER:-true}
+      # macOS: Node Exporter runs on the Mac itself (see README); Prometheus scrapes it here.
+      NODE_EXPORTER_TARGET: ${NODE_EXPORTER_TARGET:-}
+      DISABLED_MODULES: ${DISABLED_MODULES:-}
     volumes:
       - ../core:/hub/core:ro
       - ../modules:/hub/modules:ro
@@ -104,7 +107,8 @@ services:
 
   # Host metrics (Linux). Host networking so network gauges show the real
   # interfaces; listens only on the hub network's gateway address.
-  # On macOS set NODE_EXPORTER=false and remove this service in compose.override.yaml.
+  # On macOS this container would measure Docker's Linux VM, not the Mac: disable it in compose.override.yaml
+  # (`profiles: [disabled]`) and run Node Exporter on the Mac (README, "macOS").
   node-exporter:
     <<: *hardened
     image: prom/node-exporter:v1.11.1

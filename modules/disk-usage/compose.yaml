@@ -21,6 +21,7 @@ services:
       SETTINGS_FILE: /data/settings.json
       DASHBOARD_FILE: /dashboards/system-storage.json
       TOKEN_FILE: /run/hub-secrets/modules/disk-usage.token
+      DISABLED_MODULES: ${DISABLED_MODULES:-}
     volumes:
       - ./service:/app:ro
       - ../../data/disk-usage:/data
