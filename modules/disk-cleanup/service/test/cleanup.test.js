@@ -238,3 +238,33 @@ test('Next.js builds: inactive projects only, running apps skipped', async () =>
   assert.ok(fs.existsSync(path.join(projects, 'old/package.json')));
   assert.ok(fs.existsSync(path.join(projects, 'running/.next')));
 });
+
+test('docker volumes: only unused ones; anonymous on schedule, named only when ticked', async () => {
+  const now = Date.now(), calls = [], hex = (c) => c.repeat(64);
+  const old = new Date(now - 30 * DAY).toISOString(), fresh = new Date(now - DAY).toISOString();
+  const df = { Volumes: [
+    { Name: hex('a'), CreatedAt: old, UsageData: { RefCount: 0, Size: 100 } },
+    { Name: hex('b'), CreatedAt: fresh, UsageData: { RefCount: 0, Size: 200 } },
+    { Name: hex('c'), CreatedAt: old, UsageData: { RefCount: 1, Size: 300 } },
+    { Name: hex('d'), CreatedAt: old, UsageData: { RefCount: 0, Size: 350 } }, // a stopped container still mounts it
+    { Name: 'shop_db', CreatedAt: old, Labels: { 'com.docker.compose.project': 'shop' }, UsageData: { RefCount: 0, Size: 400 } },
+    { Name: 'app_data', CreatedAt: old, UsageData: { RefCount: 1, Size: 500 } },
+  ] };
+  const docker = async (m, p) => {
+    calls.push(`${m} ${p}`);
+    if (p.startsWith('/system/df')) return df;
+    if (p.startsWith('/containers/json')) return [{ Mounts: [{ Type: 'volume', Name: hex('d') }] }];
+    return null;
+  };
+  const h = hostFor(tmp(), { docker, availBytes: async () => 0 });
+  const anon = rule('docker-volumes-anon', { olderThanDays: 7 });
+  assert.deepEqual((await preview(h, anon, now)).items.map((i) => i.id), [hex('a')]);
+  await execute(h, anon, { now });
+  const named = rule('docker-volumes');
+  const pv = await preview(h, named, now);
+  assert.deepEqual(pv.items.map((i) => i.label), ['shop_db']);
+  assert.equal(KINDS['docker-volumes'].manual, true);
+  await execute(h, named, { now, only: [] });
+  await execute(h, named, { now, only: ['shop_db'] });
+  assert.deepEqual(calls.filter((c) => c.startsWith('DELETE')), [`DELETE /volumes/${hex('a')}`, 'DELETE /volumes/shop_db']);
+});

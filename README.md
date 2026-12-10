@@ -119,6 +119,8 @@ after each rule.
 | --- | --- |
 | Unused Docker images | Images no container (running or stopped) uses, created more than N days ago; untagged one name at a time, never forced |
 | Docker build cache | Build cache unused for N days (`/build/prune`) |
+| Unused anonymous Docker volumes | Random-named volumes no container (incl. stopped) uses, created more than N days ago |
+| Unused named Docker volumes | Manual only: named volumes no container uses (may hold a stack's data); deletes only the ticked ones |
 | Old Codex releases | In every user's `~/.codex/packages/*/releases`, all but the one `current` points to |
 | Old Hermes tool versions | In every user's `~/.hermes/tools`, `<tool>-<version>` folders that `facts.json` no longer points to |
 | uv package cache | `uv cache prune` each run; `uv cache clean` when the cache is over the limit |

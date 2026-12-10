@@ -36,6 +36,24 @@ export const KINDS = {
     },
   },
 
+  'docker-volumes-anon': {
+    label: 'Unused anonymous Docker volumes',
+    description: 'Volumes with a random name (left behind by removed containers) that no container uses, created more than N days ago. Named volumes are never touched here.',
+    params: [{ key: 'olderThanDays', label: 'Older than (days)', type: 'number', min: 1, max: 3650 }],
+    defaults: { olderThanDays: 7 },
+    validate: (p) => ({ olderThanDays: num(p.olderThanDays, 1, 3650, 'Older than') }),
+    preview: (h, p, now) => unusedVolumes(h, now, { anonymous: true, olderThanDays: p.olderThanDays }),
+    remove: (h, item) => h.docker('DELETE', `/volumes/${encodeURIComponent(item.id)}`),
+  },
+
+  'docker-volumes': {
+    label: 'Unused named Docker volumes', manual: true,
+    description: 'Named volumes no container uses (running or stopped). They can hold a stack\'s data (databases, uploads), so they are never deleted on a schedule: tick the ones to delete.',
+    params: [], defaults: {}, validate: () => ({}),
+    preview: (h, p, now) => unusedVolumes(h, now, { anonymous: false, olderThanDays: 0 }),
+    remove: (h, item) => h.docker('DELETE', `/volumes/${encodeURIComponent(item.id)}`),
+  },
+
   'docker-build-cache': {
     label: 'Docker build cache',
     description: 'Build cache not used for N days.',
@@ -305,6 +323,21 @@ function inactiveKind(name, label, description) {
       return { ...res, note: skipped ? `${skipped} inactive project(s) with a running app are not listed.` : null };
     },
   };
+}
+
+// Volumes no container references (Docker's own RefCount, re-checked against all containers). Deleting one that is in
+// use fails in Docker, so a container created meanwhile keeps its volume.
+async function unusedVolumes(h, now, { anonymous, olderThanDays }) {
+  const [df, containers] = await Promise.all([h.docker('GET', '/system/df?type=volume'), h.docker('GET', '/containers/json?all=1')]);
+  const used = new Set(containers.flatMap((c) => (c.Mounts ?? []).filter((m) => m.Type === 'volume').map((m) => m.Name)));
+  const items = (df.Volumes ?? []).filter((v) => {
+    const anon = /^[0-9a-f]{64}$/.test(v.Name) || v.Labels?.['com.docker.volume.anonymous'] !== undefined;
+    return anon === anonymous && !used.has(v.Name) && (v.UsageData?.RefCount ?? 1) === 0 && Date.parse(v.CreatedAt) < now - olderThanDays * DAY;
+  }).map((v) => {
+    const project = v.Labels?.['com.docker.compose.project'];
+    return { id: v.Name, path: v.Name, label: anonymous ? v.Name.slice(0, 12) : v.Name, bytes: Math.max(0, v.UsageData?.Size ?? 0), note: [project && `compose ${project}`, `created ${String(v.CreatedAt).slice(0, 10)}`].filter(Boolean).join(' · ') };
+  });
+  return { items, bytes: sum(items) };
 }
 
 async function withSizes(h, items) {

@@ -9,6 +9,8 @@ const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DEFAULT_RULES = [
   { id: 'docker-images', kind: 'docker-images', enabled: true },
   { id: 'docker-build-cache', kind: 'docker-build-cache', enabled: true },
+  { id: 'docker-volumes-anon', kind: 'docker-volumes-anon', enabled: true },
+  { id: 'docker-volumes', kind: 'docker-volumes', enabled: false },
   { id: 'codex-releases', kind: 'codex-releases', enabled: true },
   { id: 'hermes-tools', kind: 'hermes-tools', enabled: true },
   { id: 'uv-cache', kind: 'uv-cache', enabled: true },
