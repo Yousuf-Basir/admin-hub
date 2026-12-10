@@ -29,6 +29,13 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     try { return new Date(iso).toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso; }
   }
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  // Items that are only tidied (uv prune: the amount is known only at run time) are not counted as removals.
+  function summary(items) {
+    var del = items.filter(function (i) { return i.action !== 'prune'; }).length, tidy = items.length - del;
+    if (!items.length) return 'nothing to remove';
+    return [del ? del + ' item' + (del === 1 ? '' : 's') + ' to remove' : null, tidy ? tidy + ' to prune (size known after the run)' : null].filter(Boolean).join(' · ');
+  }
+  function idle(pv) { return pv && !pv.error && !pv.items.length; }
   function styles(t) {
     return {
       card: { border: '1px solid ' + t.colors.border.weak, borderRadius: t.shape.radius.default, padding: t.spacing(1.5, 2), background: t.colors.background.primary, marginBottom: t.spacing(1.5) },
@@ -71,8 +78,8 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
           kind.multiple ? h(ui.Input, { 'aria-label': 'Name', value: r.name, onChange: function (e) { var v = e.currentTarget.value; props.update(function (x) { x.name = v; }); } }) : r.name,
           h('div', { style: st.small }, kind.description)),
         h('div', { style: { textAlign: 'right', minWidth: 120 } },
-          h('div', { style: st.big }, pv ? (pv.error ? '–' : bytes(pv.bytes)) : '…'),
-          h('div', { style: st.small }, pv ? (pv.error ? h('span', { style: st.error }, pv.error) : items.length + ' item' + (items.length === 1 ? '' : 's') + ' to remove') : 'checking')),
+          h('div', { style: st.big }, pv ? (pv.error ? '–' : items.length && !pv.bytes && items.every(function (i) { return i.action === 'prune'; }) ? 'Prune' : bytes(pv.bytes)) : '…'),
+          h('div', { style: st.small }, pv ? (pv.error ? h('span', { style: st.error }, pv.error) : summary(items)) : 'checking')),
         h('div', { style: { display: 'flex', gap: 8 } },
           items.length ? h(ui.Button, { size: 'sm', variant: 'secondary', icon: open ? 'angle-up' : 'angle-down', onClick: function () { setOpen(!open); } }, open ? 'Hide' : 'Show') : null,
           kind.manual ? h(ui.Button, { size: 'sm', variant: 'destructive', icon: 'trash-alt', disabled: props.busy || props.dirty || !chosen.length, onClick: function () { props.run(r, chosen.map(function (i) { return i.path; }), bytes(chosen.reduce(function (a, i) { return a + i.bytes; }, 0))); } }, 'Delete selected') :
@@ -91,7 +98,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
             kind.manual ? h(ui.Checkbox, { 'aria-label': 'Select ' + i.label, value: Boolean(sel[i.path]), onChange: function (e) { var on = e.currentTarget.checked; setSel(function (s) { var x = Object.assign({}, s); x[i.path] = on; return x; }); } }) : null,
             h('span', { style: st.label, title: i.path || '' }, i.label),
             i.note ? h('span', { style: st.muted }, i.note) : null,
-            h('span', null, bytes(i.bytes)));
+            h('span', null, i.action === 'prune' ? bytes(i.size) + ' · prune only' : bytes(i.bytes)));
         })) : null);
   }
 
@@ -126,6 +133,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     var _m = useState(null), msg = _m[0], setMsg = _m[1];
     var _b = useState(false), busy = _b[0], setBusy = _b[1];
     var _c = useState(null), confirm = _c[0], setConfirm = _c[1];
+    var _q = useState(false), showQuiet = _q[0], setShowQuiet = _q[1];
     var tab = new URLSearchParams(useUrl().search).get('tab') === 'history' ? 'history' : 'rules';
     function setTab(t) { runtime.locationService.partial({ tab: t === 'rules' ? null : t }); }
 
@@ -173,6 +181,19 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     if (tab === 'history') return h(runtime.PluginPage, null, h('div', { style: { maxWidth: 1100 } }, tabs, h('div', { style: { height: 16 } }), h(History, { st: st, tz: tz })));
 
     var cur = status.running;
+    // Rules with nothing to do right now go to a collapsed list at the bottom (still editable there).
+    var quiet = form.rules.filter(function (r) { return idle(status.previews[r.id]); });
+    function renderRules(wantQuiet) {
+      return form.rules.map(function (r, idx) {
+        if (idle(status.previews[r.id]) !== wantQuiet) return null;
+        return h(Rule, {
+          key: r.id, rule: r, kind: status.kinds[r.kind], preview: status.previews[r.id], lastResult: lastByRule[r.id], st: st, tz: tz, busy: busy || Boolean(cur), dirty: dirty,
+          update: function (fn) { update(function (f) { fn(f.rules[idx]); }); },
+          remove: function () { update(function (f) { f.rules.splice(idx, 1); }); },
+          run: function (rule, only, size) { setConfirm({ rule: rule, only: only, size: size }); },
+        });
+      });
+    }
     return h(runtime.PluginPage, null, h('div', { style: { maxWidth: 1100 } }, tabs, h('div', { style: { height: 16 } }),
       msg ? h(ui.Alert, { severity: msg.severity, title: msg.title, onRemove: function () { setMsg(null); } }) : null,
       cur ? h(ui.Alert, { severity: 'info', title: 'Cleaning up… ' + (cur.current ? (status.settings.rules.find(function (r) { return r.id === cur.current; }) || {}).name || cur.current : '') + ' (' + cur.results.length + ' done)' }) : null,
@@ -189,15 +210,12 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
         s.frequency !== 'off' ? h(ui.Field, { label: 'Time', style: { margin: 0 } }, h(ui.Input, { type: 'time', width: 14, value: s.time, onChange: function (e) { var v = e.currentTarget.value; update(function (f) { f.schedule.time = v; }); } })) : null,
         h(ui.Field, { label: 'Time zone', style: { margin: 0 } }, h(ui.Input, { width: 20, value: form.timezone, onChange: function (e) { var v = e.currentTarget.value; update(function (f) { f.timezone = v; }); } })))),
 
-      form.rules.map(function (r, idx) {
-        var kind = status.kinds[r.kind];
-        return h(Rule, {
-          key: r.id, rule: r, kind: kind, preview: status.previews[r.id], lastResult: lastByRule[r.id], st: st, tz: tz, busy: busy || Boolean(cur), dirty: dirty,
-          update: function (fn) { update(function (f) { fn(f.rules[idx]); }); },
-          remove: function () { update(function (f) { f.rules.splice(idx, 1); }); },
-          run: function (rule, only, size) { setConfirm({ rule: rule, only: only, size: size }); },
-        });
-      }),
+      renderRules(false),
+      quiet.length ? h('div', { style: st.bar },
+        h(ui.Button, { variant: 'secondary', size: 'sm', icon: showQuiet ? 'angle-up' : 'angle-down', onClick: function () { setShowQuiet(!showQuiet); } },
+          (showQuiet ? 'Hide ' : 'Show ') + quiet.length + ' rule' + (quiet.length === 1 ? '' : 's') + ' with nothing to do now'),
+        h('span', { style: st.small }, quiet.map(function (r) { return r.name; }).join(', '))) : null,
+      showQuiet ? renderRules(true) : null,
       h('div', { style: st.bar },
         h(ui.Button, { icon: 'plus', variant: 'secondary', onClick: function () {
           update(function (f) {
