@@ -17,7 +17,7 @@ function write(p, bytes = 8192, ageDays = 0) {
 function age(p, days) { const t = (Date.now() - days * DAY) / 1000; fs.utimesSync(p, t, t); }
 function hostFor(root, extra = {}) {
   const h = createHost({ nsenter: false });
-  return Object.assign(h, { homes: async () => [path.join(root, 'root'), path.join(root, 'home/bob')], runningExes: async () => [], runningCwds: async () => [] }, extra);
+  return Object.assign(h, { homes: async () => [path.join(root, 'root'), path.join(root, 'home/bob')], runningExes: async () => [], runningCwds: async () => [], processArgs: async () => '' }, extra);
 }
 const rule = (kind, params = {}, id = kind) => ({ id, kind, name: KINDS[kind].label, enabled: true, params: KINDS[kind].validate({ ...KINDS[kind].defaults, ...params }) });
 
@@ -174,4 +174,49 @@ test('schedule: due once per local day in its time zone, next run computed', () 
   assert.equal(dueSlot(w, at, null), '2026-12-11'); // Dec 11 2026 is a Friday
   assert.equal(dueSlot({ ...w, schedule: { ...w.schedule, weekday: 'mon' } }, at, null), null);
   assert.equal(nextRun(validate({ schedule: { frequency: 'off' } })), null);
+});
+
+test('claude: keeps the version ~/.local/bin/claude points to', async () => {
+  const root = tmp(), v = path.join(root, 'root/.local/share/claude/versions');
+  for (const n of ['2.1.296', '2.1.322']) write(path.join(v, n), 65536);
+  fs.mkdirSync(path.join(root, 'root/.local/bin'), { recursive: true });
+  fs.symlinkSync(path.join(v, '2.1.322'), path.join(root, 'root/.local/bin/claude'));
+  write(path.join(root, 'home/bob/.local/share/claude/versions/1.0'), 4096); // no pointer → kept
+  await execute(hostFor(root), rule('claude-versions'));
+  assert.deepEqual(fs.readdirSync(v), ['2.1.322']);
+  assert.ok(fs.existsSync(path.join(root, 'home/bob/.local/share/claude/versions/1.0')));
+});
+
+test('browser cache: clears only cache folders over the limit, keeps logins, skips a running browser', async () => {
+  const root = tmp(), b = path.join(root, 'browsers');
+  for (const prof of ['play', 'open']) {
+    write(path.join(b, prof, 'Local State'), 100);
+    write(path.join(b, prof, 'Default/Cookies'), 4096);
+    write(path.join(b, prof, 'Default/Cache/data'), 12 * 1048576);
+    write(path.join(b, prof, 'Default/Code Cache/js'), 1048576);
+  }
+  write(path.join(b, 'small/Local State'), 100);
+  write(path.join(b, 'small/Default/Cache/data'), 4096);
+  write(path.join(b, 'notes/readme.txt'), 100);
+  const h = hostFor(root, { processArgs: async () => `chrome --user-data-dir=${path.join(b, 'open')} ` });
+  const r = rule('browser-cache', { roots: [b], maxMB: 10 });
+  const pv = await preview(h, r);
+  assert.deepEqual(pv.items.map((i) => i.label).sort(), ['play/Default/Cache', 'play/Default/Code Cache']);
+  assert.match(pv.note, /1 profile/);
+  await execute(h, r);
+  assert.equal(fs.existsSync(path.join(b, 'play/Default/Cache')), false);
+  assert.ok(fs.existsSync(path.join(b, 'play/Default/Cookies')));
+  assert.ok(fs.existsSync(path.join(b, 'open/Default/Cache/data')));
+  assert.ok(fs.existsSync(path.join(b, 'small/Default/Cache/data')));
+});
+
+test('bun cache: deleted only over the limit', async () => {
+  const root = tmp(), h = hostFor(root);
+  write(path.join(root, 'root/.bun/install/cache/pkg'), 12 * 1048576);
+  write(path.join(root, 'root/.bun/bin/bun'), 4096);
+  await execute(h, rule('bun-cache', { maxMB: 20 }));
+  assert.ok(fs.existsSync(path.join(root, 'root/.bun/install/cache/pkg')));
+  await execute(h, rule('bun-cache', { maxMB: 10 }));
+  assert.equal(fs.existsSync(path.join(root, 'root/.bun/install/cache')), false);
+  assert.ok(fs.existsSync(path.join(root, 'root/.bun/bin/bun')));
 });

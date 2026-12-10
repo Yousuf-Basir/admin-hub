@@ -129,6 +129,67 @@ export const KINDS = {
     preview: (h, p) => capped(h, p.maxMB * MB, (home) => ({ path: `${home}/.npm/_cacache`, within: `${home}/.npm` })),
   },
 
+  'claude-versions': {
+    label: 'Old Claude Code versions',
+    description: 'In each user\'s ~/.local/share/claude/versions, deletes every version except the one ~/.local/bin/claude points to.',
+    params: [], defaults: {}, validate: () => ({}),
+    async preview(h) {
+      const exes = await h.runningExes(), items = [];
+      for (const home of await h.homes()) {
+        const dir = `${home}/.local/share/claude/versions`;
+        const current = await h.realpath(`${home}/.local/bin/claude`);
+        if (!current || !current.startsWith(dir + '/')) continue; // no pointer into versions: leave alone
+        for (const v of await h.list(dir)) {
+          if (v.link || v.path === current || inUse(exes, v.path)) continue;
+          items.push({ path: v.path, within: dir, label: `Claude Code ${v.name}${home === '/root' ? '' : ` (${home})`}`, note: `current: ${path.posix.basename(current)}` });
+        }
+      }
+      return withSizes(h, items);
+    },
+  },
+
+  'browser-cache': {
+    label: 'Saved browser profiles: cache',
+    description: 'For each browser profile folder (Chrome user data) in the listed folders: when its caches (Cache, Code Cache, GPUCache) are over the limit, they are deleted. Logins, cookies and settings are kept. Skipped while that browser is running.',
+    params: [
+      { key: 'roots', label: 'Folders holding browser profiles (one per line)', type: 'folders' },
+      { key: 'maxMB', label: 'Clear when caches are over (MB)', type: 'number', min: 10, max: 1e6 },
+    ],
+    defaults: { roots: ['/var/lib/hermes-browser'], maxMB: 200 },
+    validate(p) {
+      const roots = [...new Set((Array.isArray(p.roots) ? p.roots : String(p.roots ?? '').split('\n')).map((r) => String(r).trim().replace(/\/+$/, '')).filter(Boolean))];
+      for (const r of roots) if (!path.isAbsolute(r) || path.posix.normalize(r) !== r || r.split('/').length < 3) throw bad(`"${r}" must be an absolute folder at least two levels deep`);
+      return { roots, maxMB: num(p.maxMB, 10, 1e6, 'Limit') };
+    },
+    async preview(h, p) {
+      const args = await h.processArgs(), items = [];
+      let skipped = 0;
+      for (const root of p.roots) {
+        // A user-data folder is the root itself or a direct child, recognised by its "Local State" file.
+        const candidates = [root, ...(await h.list(root)).filter((e) => e.dir && !e.link).map((e) => e.path)];
+        for (const ud of candidates) {
+          if (!(await h.exists(`${ud}/Local State`))) continue;
+          if (args.includes(ud)) { skipped++; continue; }
+          const profiles = (await h.list(ud)).filter((e) => e.dir && !e.link && (e.name === 'Default' || /^Profile \d+$/.test(e.name)));
+          const caches = [];
+          for (const pr of profiles) for (const c of ['Cache', 'Code Cache', 'GPUCache']) if (await h.exists(`${pr.path}/${c}`)) caches.push({ path: `${pr.path}/${c}`, within: pr.path, label: `${path.posix.relative(root, pr.path) || path.posix.basename(pr.path)}/${c}`, note: ud });
+          const s = await h.sizes(caches.map((c) => c.path));
+          const total = [...s.values()].reduce((a, b) => a + b, 0);
+          if (total > p.maxMB * MB) for (const c of caches) items.push({ ...c, bytes: s.get(c.path) });
+        }
+      }
+      return { items, bytes: sum(items), note: skipped ? `${skipped} profile(s) skipped: the browser is running.` : null };
+    },
+  },
+
+  'bun-cache': {
+    label: 'bun cache',
+    description: 'Each user\'s ~/.bun/install/cache, deleted when over the limit (bun downloads packages again when needed).',
+    params: [{ key: 'maxMB', label: 'Delete when over (MB)', type: 'number', min: 10, max: 1e6 }],
+    defaults: { maxMB: 200 }, validate: (p) => ({ maxMB: num(p.maxMB, 10, 1e6, 'Limit') }),
+    preview: (h, p) => capped(h, p.maxMB * MB, (home) => ({ path: `${home}/.bun/install/cache`, within: `${home}/.bun/install` })),
+  },
+
   'pm2-logs': {
     label: 'PM2 logs',
     description: 'Each user\'s ~/.pm2/logs: when the folder is over the limit, every log is emptied (PM2 keeps writing to the same files).',

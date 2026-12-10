@@ -94,6 +94,11 @@ export function createHost({ nsenter = true, socket = '/var/run/docker.sock', ex
     const r = await exec('find', ['/proc', '-mindepth', '2', '-maxdepth', '2', '-name', 'cwd', '-printf', '%l\\0'], { allowFail: true });
     return r.stdout.split('\0').filter(Boolean).map((p) => p.replace(/ \(deleted\)$/, ''));
   }
+  // Command lines of all running processes as one string (to see whether a browser profile is open).
+  async function processArgs() {
+    const r = await exec('sh', ['-c', "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '"], { allowFail: true });
+    return r.stdout;
+  }
   async function availBytes() {
     const { stdout } = await exec('df', ['-B1', '--output=avail', '/']);
     return Number(stdout.trim().split('\n').pop());
@@ -111,5 +116,5 @@ export function createHost({ nsenter = true, socket = '/var/run/docker.sock', ex
   }
   async function truncate(p) { await exec('truncate', ['-s', '0', '--', p]); }
 
-  return { exec, docker, sizes, size, list, exists, readText, realpath, homes, runningExes, runningCwds, availBytes, remove, truncate };
+  return { exec, docker, sizes, size, list, exists, readText, realpath, homes, runningExes, runningCwds, processArgs, availBytes, remove, truncate };
 }

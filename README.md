@@ -107,6 +107,9 @@ after each rule.
 | Old Hermes tool versions | In every user's `~/.hermes/tools`, `<tool>-<version>` folders that `facts.json` no longer points to |
 | uv package cache | `uv cache prune` each run; `uv cache clean` when the cache is over the limit |
 | npm cache | `~/.npm/_cacache` when over the limit |
+| bun cache | `~/.bun/install/cache` when over the limit |
+| Old Claude Code versions | In every user's `~/.local/share/claude/versions`, all but the one `~/.local/bin/claude` points to |
+| Saved browser profiles: cache | In Chrome user-data folders under the listed folders (default `/var/lib/hermes-browser`): `Cache`, `Code Cache`, `GPUCache` of each profile when over the limit; logins/cookies kept; skipped while that browser runs |
 | PM2 logs | Empties every `~/.pm2/logs/*.log` when the folder is over the limit |
 | System journal | `journalctl --vacuum-size` |
 | apt package downloads | `apt-get clean` |
