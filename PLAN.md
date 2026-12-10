@@ -34,12 +34,12 @@ Design
 - One supervisor, `hubd` (Node, no dependencies), started by one systemd unit (Linux) or one LaunchDaemon (macOS). It runs
   init, then starts every component and module as a child process, restarts crashed ones with backoff, and stops them in
   order. Each child runs as its own user where possible (privilege drop from root): Grafana/Prometheus/Pocket ID/Vault as
-  `adminhub`, Media cleanup as the media owner, Hosted apps/Disk usage/Backup as root (they act on the whole system).
-- Everything listens on 127.0.0.1 with ports from `hub.env` (defaults 3040-3046, 9090, 9100, 1411; installer picks free ones).
+  `adminhub`, Media cleanup as the media owner, Hosted apps/Disk usage/Disk cleanup/Backup as root (they act on the whole system).
+- Everything listens on 127.0.0.1 with ports from `hub.env` (defaults 3040-3047, 9090, 9100, 1411; installer picks free ones).
   Init renders plugin routes (`http://127.0.0.1:<port>/api`), Prometheus targets and Grafana config from module.json + hub.env.
 - Module contract: module.json gains `port`, `runAs` (root | hub | media), `command`; per-module compose.yaml removed.
 - Direct host access: Hosted apps runs pm2/systemctl/launchctl/ss/lsof directly (no nsenter; macOS: launchd + brew services),
-  Disk usage runs du directly, Node Exporter native, Backup reads data/secrets in place.
+  Disk usage runs du directly, Disk cleanup with `HOST_EXEC=local` (already supported), Node Exporter native, Backup reads data/secrets in place.
 - `admin-hub` CLI: status, logs, restart, update (download release, verify checksum, switch `current`, restart; keep one previous
   release for rollback), uninstall (keeps data unless --purge), backup/restore, passkey link, show admin password location.
 - Releases: GitHub Actions builds a tarball per tag with checksums; install.sh installs the latest release (or --version).

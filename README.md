@@ -31,6 +31,7 @@ data/  secrets/         created on first start, never in git
 | --- | --- | --- | --- |
 | `backup` | Backup | `backup:3045` | Encrypted daily backup of `data/` + `secrets/` to your Google Drive (OAuth, `drive.file` scope), keeps the newest N, restore script |
 | `hosted-apps` | Hosted apps | `hosted-apps:3046` | Sites from nginx (plus manual URLs): up/down, response time, TLS expiry, uptime, serving process; PM2/Docker/systemd list with start/stop/restart (root on host); dashboard `/d/hosted-apps` |
+| `disk-cleanup` | Disk cleanup | `disk-cleanup:3047` | Scheduled, previewed cleanup rules: unused Docker images and build cache, old Codex releases and Hermes tool versions, uv/npm caches, PM2 logs, journal, apt downloads, old files in chosen folders, inactive `node_modules` (manual pick); History, alert on errors (root on host) |
 | `disk-usage` | Disk usage | `disk-usage:3044` | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
 | `media-cleanup` | Media cleanup | `media-cleanup:3041` | Find and delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk; Settings tab for folders and app keys |
 | `vault` | Vault | `vault:3043` | Encrypted credential store; optional AI formatting of pasted notes; MCP server for Hermes |
@@ -90,6 +91,35 @@ On macOS (Docker Desktop) Docker works; host PM2/launchd are outside Docker's VM
 
 Alerts: site down 5 min, certificate < 14 days, process failed 5 min (PM2 errored, container restarting/unhealthy/
 exited with an error, systemd unit failed).
+
+## Disk cleanup
+
+Rules with fixed behaviour; the page sets their limits and which ones run on the schedule (daily or weekly at a
+local time, default 03:00 Asia/Dhaka). Each rule shows what it would free now and the exact items (Show), and
+has Run now; "Run scheduled rules now" runs every switched-on rule. Freed space is measured with `df` before and
+after each rule.
+
+| Rule | Deletes |
+| --- | --- |
+| Unused Docker images | Images no container (running or stopped) uses, created more than N days ago; untagged one name at a time, never forced |
+| Docker build cache | Build cache unused for N days (`/build/prune`) |
+| Old Codex releases | In every user's `~/.codex/packages/*/releases`, all but the one `current` points to |
+| Old Hermes tool versions | In every user's `~/.hermes/tools`, `<tool>-<version>` folders that `facts.json` no longer points to |
+| uv package cache | `uv cache prune` each run; `uv cache clean` when the cache is over the limit |
+| npm cache | `~/.npm/_cacache` when over the limit |
+| PM2 logs | Empties every `~/.pm2/logs/*.log` when the folder is over the limit |
+| System journal | `journalctl --vacuum-size` |
+| apt package downloads | `apt-get clean` |
+| Old files (any number) | Entries matching a name pattern, unchanged for N days, in one folder (default: headless Chrome `scoped_dir*`) |
+| Inactive node_modules | Manual only: lists `node_modules` of projects with no file changed for N days and no running process inside; deletes only the ticked ones |
+
+Safety: deletes go through one function that only accepts a path strictly inside the rule's own folder, resolves
+symlinks first (a path that resolves elsewhere is refused) and uses `rm --one-file-system`. A rule's folder cannot be
+`/`, a top-level system folder, or inside project code, `/srv` (media), `/var/lib` (Docker, databases), `/etc`,
+`/usr`, `~/.ssh` or Hermes memories/skills/profiles. Anything a running process uses (its executable or working
+folder) is skipped. Every run is appended to `data/disk-cleanup/runs.jsonl` with the Grafana user (or `schedule`)
+and shown under History. Alert: last run had errors. Like Hosted apps, the container runs `privileged` with
+`pid: host` and runs fixed programs on the host through `nsenter`; Docker through its socket.
 
 ## Backup
 

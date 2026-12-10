@@ -1,0 +1,10 @@
+groups:
+  - name: disk-cleanup
+    rules:
+      - alert: DiskCleanupFailed
+        expr: disk_cleanup_last_run_ok == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The last disk cleanup run had errors (see Disk cleanup → History)'

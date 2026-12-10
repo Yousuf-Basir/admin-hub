@@ -1,0 +1,49 @@
+{
+  "type": "app",
+  "name": "Disk cleanup",
+  "id": "yousufbasir-diskcleanup-app",
+  "info": {
+    "description": "Scheduled cleanup of unused Docker images, old tool releases, caches, logs and old files, with a preview.",
+    "author": {
+      "name": "Yousuf Basir"
+    },
+    "keywords": [
+      "disk",
+      "cleanup"
+    ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "1.0.0",
+    "updated": "2026-12-10"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Disk cleanup",
+      "path": "/a/yousufbasir-diskcleanup-app",
+      "role": "Admin",
+      "action": "plugins.app:access",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "routes": [
+    {
+      "path": "api/*",
+      "url": "http://disk-cleanup:3047/api",
+      "reqRole": "Admin",
+      "headers": [
+        {
+          "name": "X-Module-Token",
+          "content": "{{ .SecureJsonData.serviceToken }}"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}

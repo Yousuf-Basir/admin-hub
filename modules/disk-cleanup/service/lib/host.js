@@ -1,0 +1,115 @@
+// Host access for Disk cleanup: fixed programs run on the host through nsenter (container has
+// pid: host + privileged), never through a shell with user input; Docker through its API socket.
+// Every delete goes through remove(), which only accepts a path strictly inside the folder a rule owns.
+import http from 'node:http';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+
+const STD_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+// Never deleted, and never accepted as a rule's folder.
+export const PROTECTED = new Set(['/', '/root', '/home', '/etc', '/usr', '/var', '/srv', '/opt', '/boot', '/bin', '/sbin',
+  '/lib', '/lib64', '/proc', '/sys', '/dev', '/run', '/tmp', '/mnt', '/media', '/projects', '/root/projects', '/var/lib',
+  '/var/lib/docker', '/var/lib/containerd', '/srv/media-data', '/var/www', '/var/log', '/var/cache']);
+// A rule's folder may not be inside these (project code, databases, media, system files, Docker storage).
+export const NO_GO = ['/root/projects', '/projects', '/srv', '/var/lib', '/var/www', '/etc', '/usr', '/boot', '/bin', '/sbin',
+  '/lib', '/lib64', '/proc', '/sys', '/dev', '/run', '/root/.ssh', '/root/.config/cloudflare', '/root/.hermes/memories',
+  '/root/.hermes/skills', '/root/.hermes/profiles', '/root/knowledge', '/root/backups', '/root/documents'];
+
+const inside = (p, dir) => dir === '/' ? p !== '/' : p.startsWith(dir + '/');
+
+export function checkFolder(p) {
+  if (typeof p !== 'string' || !path.isAbsolute(p) || path.posix.normalize(p) !== p || p.endsWith('/')) return `"${p}" must be an absolute folder path`;
+  if (p.split('/').length < 3) return `"${p}" is too close to / (needs at least two levels)`;
+  if (PROTECTED.has(p)) return `"${p}" is protected`;
+  const bad = NO_GO.find((d) => p === d || inside(p, d));
+  if (bad) return `"${p}" is inside ${bad}, which Disk cleanup never touches`;
+  return null;
+}
+
+export function createHost({ nsenter = true, socket = '/var/run/docker.sock', extraPath = '/root/.local/bin' } = {}) {
+  function exec(bin, args, { timeout = 15 * 60000, allowFail = false } = {}) {
+    const [cmd, argv] = nsenter ? ['nsenter', ['-t', '1', '-m', '-u', '-i', '-n', '-p', '--', bin, ...args]] : [bin, args];
+    return new Promise((resolve, reject) => {
+      execFile(cmd, argv, { env: { PATH: `${STD_PATH}:${extraPath}`, HOME: '/root', LANG: 'C.UTF-8' }, timeout, maxBuffer: 64 << 20 },
+        (err, stdout, stderr) => {
+          if (err && !allowFail) return reject(Object.assign(new Error((stderr || err.message).trim().split('\n').pop() || `${bin} failed`), { status: 502 }));
+          resolve({ stdout, stderr, code: err ? (typeof err.code === 'number' ? err.code : 1) : 0 });
+        });
+    });
+  }
+
+  function docker(method, p, { timeout = 10 * 60000 } = {}) {
+    return new Promise((resolve, reject) => {
+      const req = http.request({ socketPath: socket, path: p, method, timeout }, (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => {
+          if (res.statusCode >= 400) return reject(Object.assign(new Error(`Docker: ${(() => { try { return JSON.parse(body).message; } catch { return body || res.statusCode; } })()}`), { status: res.statusCode }));
+          try { resolve(body ? JSON.parse(body) : null); } catch { resolve(body); }
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('Docker API timed out')));
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  // Allocated bytes per path, one du call (hardlinks inside the set count once). Missing paths are 0.
+  async function sizes(paths) {
+    const out = new Map(paths.map((p) => [p, 0]));
+    if (!paths.length) return out;
+    const { stdout } = await exec('du', ['-s', '-B1', '-x', '--null', '--', ...paths], { allowFail: true });
+    for (const rec of stdout.split('\0')) {
+      const tab = rec.indexOf('\t');
+      if (tab > 0 && out.has(rec.slice(tab + 1))) out.set(rec.slice(tab + 1), Number(rec.slice(0, tab)));
+    }
+    return out;
+  }
+  const size = async (p) => (await sizes([p])).get(p);
+
+  // Children of dir: { path, name, dir: bool, mtimeMs }. Empty when dir is missing.
+  async function list(dir, pattern = '*') {
+    const { stdout } = await exec('find', [dir, '-mindepth', '1', '-maxdepth', '1', '-name', pattern, '-printf', '%T@\t%y\t%p\\0'], { allowFail: true });
+    return stdout.split('\0').filter(Boolean).map((r) => {
+      const [t, y, ...rest] = r.split('\t');
+      const p = rest.join('\t');
+      return { path: p, name: path.posix.basename(p), dir: y === 'd', link: y === 'l', mtimeMs: Number(t) * 1000 };
+    });
+  }
+  const exists = async (p) => (await exec('test', ['-e', p], { allowFail: true })).code === 0;
+  const readText = async (p) => { const r = await exec('cat', ['--', p], { allowFail: true }); return r.code === 0 ? r.stdout : null; };
+  const realpath = async (p) => { const r = await exec('realpath', ['-e', '--', p], { allowFail: true }); return r.code === 0 ? r.stdout.trim() : null; };
+  async function homes() {
+    const r = await exec('find', ['/home', '-mindepth', '1', '-maxdepth', '1', '-type', 'd', '-print0'], { allowFail: true });
+    return ['/root', ...r.stdout.split('\0').filter(Boolean).sort()];
+  }
+  // Executables of running processes (host /proc), so a release or tool in use is never removed.
+  async function runningExes() {
+    const r = await exec('find', ['/proc', '-mindepth', '2', '-maxdepth', '2', '-name', 'exe', '-printf', '%l\\0'], { allowFail: true });
+    return r.stdout.split('\0').filter(Boolean).map((p) => p.replace(/ \(deleted\)$/, ''));
+  }
+  // Working folders of running processes (PM2 apps, servers), so their node_modules are never offered.
+  async function runningCwds() {
+    const r = await exec('find', ['/proc', '-mindepth', '2', '-maxdepth', '2', '-name', 'cwd', '-printf', '%l\\0'], { allowFail: true });
+    return r.stdout.split('\0').filter(Boolean).map((p) => p.replace(/ \(deleted\)$/, ''));
+  }
+  async function availBytes() {
+    const { stdout } = await exec('df', ['-B1', '--output=avail', '/']);
+    return Number(stdout.trim().split('\n').pop());
+  }
+
+  // Delete p (file or folder). It must be strictly inside `within`, not protected and not reached through a symlink.
+  async function remove(p, within) {
+    if (typeof within !== 'string' || !path.isAbsolute(within) || path.posix.normalize(within) !== within || within.split('/').length < 3) throw new Error(`Refusing to delete inside ${within}`);
+    if (typeof p !== 'string' || path.posix.normalize(p) !== p || !inside(p, within) || PROTECTED.has(p)) throw new Error(`Refusing to delete ${p}`);
+    const real = await realpath(p);
+    if (real === null) return false; // already gone
+    if (real !== p) throw new Error(`Refusing to delete ${p}: it resolves to ${real}`);
+    await exec('rm', ['-rf', '--one-file-system', '--', p]);
+    return true;
+  }
+  async function truncate(p) { await exec('truncate', ['-s', '0', '--', p]); }
+
+  return { exec, docker, sizes, size, list, exists, readText, realpath, homes, runningExes, runningCwds, availBytes, remove, truncate };
+}

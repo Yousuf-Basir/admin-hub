@@ -1,0 +1,10 @@
+{
+  "id": "disk-cleanup",
+  "name": "Disk cleanup",
+  "plugin": "yousufbasir-diskcleanup-app",
+  "uid": 0,
+  "gid": 0,
+  "metrics": {
+    "target": "disk-cleanup:3047"
+  }
+}

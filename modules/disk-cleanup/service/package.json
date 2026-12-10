@@ -1,0 +1,6 @@
+{
+  "name": "admin-hub-disk-cleanup",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js" }
+}
