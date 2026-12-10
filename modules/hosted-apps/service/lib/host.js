@@ -160,5 +160,11 @@ export function createHost({ exec = hostExec, docker = dockerApi, dockerSocket =
     else await docker('POST', `/containers/${encodeURIComponent(p.id)}/${action}`, { timeout: 90000 });
     return p;
   }
-  return { list, act };
+  // Fixed PM2 commands for project actions (stop/delete/save), with PM2's own node on PATH.
+  async function pm2(args) {
+    const t = await detect();
+    if (!t.pm2) throw Object.assign(new Error('PM2 is not installed'), { status: 502 });
+    return exec(t.pm2, args, { pathDirs: pm2Path(t) });
+  }
+  return { list, act, pm2 };
 }

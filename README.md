@@ -30,7 +30,7 @@ data/  secrets/         created on first start, never in git
 | Module | Page | Service | What it does |
 | --- | --- | --- | --- |
 | `backup` | Backup | `backup:3045` | Encrypted daily backup of `data/` + `secrets/` to your Google Drive (OAuth, `drive.file` scope), keeps the newest N, restore script |
-| `hosted-apps` | Hosted apps | `hosted-apps:3046` | Sites from nginx (plus manual URLs): up/down, response time, TLS expiry, uptime, serving process; PM2/Docker/systemd list with start/stop/restart (root on host); dashboard `/d/hosted-apps` |
+| `hosted-apps` | Hosted apps | `hosted-apps:3046` | Sites from nginx (plus manual URLs): up/down, response time, TLS expiry, uptime, serving process; PM2/Docker/systemd list with start/stop/restart; Projects: stop, keep only code, or delete a project with its processes and nginx sites (root on host); dashboard `/d/hosted-apps` |
 | `disk-cleanup` | Disk cleanup | `disk-cleanup:3047` | Scheduled, previewed cleanup rules: unused Docker images and build cache, old Codex releases and Hermes tool versions, uv/npm caches, PM2 logs, journal, apt downloads, old files in chosen folders, inactive `node_modules` (manual pick); History, alert on errors (root on host) |
 | `disk-usage` | Disk usage | `disk-usage:3044` | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
 | `media-cleanup` | Media cleanup | `media-cleanup:3041` | Find and delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk; Settings tab for folders and app keys |
@@ -88,6 +88,22 @@ not shown. This needs root on the host: the container runs `privileged` with `pi
 `systemctl` and `ss` on the host via `nsenter`, and uses the Docker socket. Only fixed actions on listed processes
 are possible (no shell). `HOST_CONTROL=off` in `.env` turns process view/control off (site checks only).
 On macOS (Docker Desktop) Docker works; host PM2/launchd are outside Docker's VM and are not seen.
+
+**Projects.** Folders under the project folders (setting `projectRoots`, default `/root/projects`, `/projects`) that
+contain package.json, pyproject.toml, requirements.txt, a compose file, go.mod, … or git (top-most folder wins). Each shows
+its size and installed packages/builds, what runs it (PM2 apps by working folder, systemd units by WorkingDirectory/
+ExecStart, Compose containers by working_dir label, other processes whose working folder is inside, e.g. `uv run` or
+`npm run dev`), nginx sites in front of it (proxy port owned by its process, or `root` inside it; name-only matches are
+offered but not pre-ticked) and git state (uncommitted, unpushed, files only here). Actions run in the background and
+are logged to `actions.jsonl`:
+- **Stop**: PM2 stop + save, systemd `disable --now`, containers stopped, other processes SIGTERM. Code untouched.
+- **Keep only code**: also removes it from PM2 and deletes `node_modules`, `.venv`, `venv`, `.next`, `.nuxt`, `.turbo`,
+  `.svelte-kit`, `.parcel-cache`, `__pycache__` and Python tool caches.
+- **Delete…** (type the name): keeps a copy in `data/hosted-apps/archive/` (git bundle if commits are unpushed or there
+  is no remote, a patch of uncommitted changes, a tar.gz of files not in git without packages, max 200 MB; Backup uploads
+  it), removes PM2 entries, systemd units (file + daemon-reload) and containers (volumes kept), the nginx sites you tick
+  (config copied to the archive; `nginx -t` must pass or everything is put back) and optionally their `/var/www` files,
+  then the folder. DNS records are not touched. The hub's own folder cannot be stopped or deleted.
 
 Alerts: site down 5 min, certificate < 14 days, process failed 5 min (PM2 errored, container restarting/unhealthy/
 exited with an error, systemd unit failed).

@@ -65,7 +65,16 @@ export function validate(s = {}) {
     hidden: [...new Set((s.hidden ?? []).map(checkUrl))],
     extra: [...new Set((s.extra ?? []).map(checkUrl))].slice(0, 100),
     intervalSeconds: interval,
+    projectRoots: projectRoots(s.projectRoots),
   };
+}
+
+// Folders whose sub-folders are listed on the Projects tab (not / or a system folder).
+function projectRoots(v) {
+  const list = (Array.isArray(v) ? v : ['/root/projects', '/projects']).map((r) => String(r).trim().replace(/\/+$/, '')).filter(Boolean);
+  const system = ['/', '/etc', '/usr', '/var', '/bin', '/sbin', '/lib', '/lib64', '/boot', '/proc', '/sys', '/dev', '/run', '/tmp', '/var/lib', '/var/log'];
+  for (const r of list) if (!path.isAbsolute(r) || path.posix.normalize(r) !== r || system.includes(r)) throw Object.assign(new Error(`Project folder "${r}" must be an absolute path and not a system folder`), { status: 400 });
+  return [...new Set(list)].slice(0, 20);
 }
 
 export function createSettings(file) {
