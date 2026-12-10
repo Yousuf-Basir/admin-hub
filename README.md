@@ -191,9 +191,48 @@ One-time Pocket ID login link: `docker compose exec pocket-id /app/pocket-id one
 
 ## macOS / other machines
 
-Linux runs everything as is. On macOS (Docker Desktop), host metrics and the `/` mount do not work:
-set `NODE_EXPORTER=false` and in `compose.override.yaml` give `node-exporter` and `disk-usage` `profiles: [off]`
-(or run `node_exporter` natively). Vault and Media cleanup work unchanged. Pick a free `HUB_SUBNET` if the default is taken.
+Linux runs everything as is; pick a free `HUB_SUBNET` if the default is taken.
+
+### macOS (Mac mini with Colima)
+
+Tested on a Mac mini M4 (macOS 26, Colima 4 CPU / 8 GB, Docker 29). Run the hub **inside Colima's Linux VM**,
+not from a Mac folder: Colima shares Mac folders with virtiofs, which ignores Linux owners, so init cannot give
+Grafana, Prometheus and the modules their own files (init fails with EACCES). Inside the VM it behaves exactly
+like Linux, and Mac folders are still visible there under `/Users/<you>` (for disk usage categories).
+
+1. Docker: `brew install colima docker docker-compose`, then `colima start`. To start it at login use
+   `brew services start colima` from the Mac's own Terminal (it fails over SSH: launchd's GUI domain). Without
+   automatic login, login items (Colima included) only start after someone logs in at the Mac.
+2. Real Mac stats: `brew install node_exporter`, run it on the Mac's loopback only, at login:
+   `~/Library/LaunchAgents/io.prometheus.node_exporter.plist` with
+   `/opt/homebrew/bin/node_exporter --web.listen-address=127.0.0.1:9100`, RunAtLoad, KeepAlive (load it from the
+   Mac's Terminal: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.prometheus.node_exporter.plist`).
+   Containers reach it as `host.docker.internal:9100` (Colima maps that to the Mac's 127.0.0.1); nothing is
+   exposed to the network.
+3. Code: `gh repo clone <you>/admin-hub ~/projects/admin-hub` on the Mac, then in the VM
+   (`colima ssh`, then `sudo -i`): `git clone /Users/<you>/projects/admin-hub /srv/admin-hub`.
+4. `/srv/admin-hub/.env` (mode 600), besides the domain settings:
+   ```
+   DISABLED_MODULES=media-cleanup          # modules this machine does not need
+   NODE_EXPORTER_TARGET=host.docker.internal:9100
+   HOST_CONTROL=docker                      # the VM's systemd is not the Mac's: list containers only
+   ```
+   `/srv/admin-hub/compose.override.yaml`:
+   ```yaml
+   services:
+     media-cleanup: { profiles: [disabled] }
+     node-exporter: { profiles: [disabled] }
+   ```
+   then `docker compose up -d` in `/srv/admin-hub`.
+5. Disk usage → Settings: category folders as Mac paths (`/Users/<you>/projects`, `/Users/<you>/.colima` for the
+   Docker VM's disk, …) and the network interface (`en1` = Wi-Fi, `en0` = Ethernet). The disk chart uses the Mac's
+   APFS container (`/`), matching `df`.
+6. Public access without nginx: a Cloudflare tunnel (`cloudflared` on the Mac) with public hostnames pointing to
+   `http://localhost:3040` (Grafana) and `http://localhost:1411` (Pocket ID); Colima forwards both ports to the Mac.
+
+Update later: `cd ~/projects/admin-hub && git pull` on the Mac, then
+`colima ssh -- sudo sh -c 'cd /srv/admin-hub && git pull -q && docker compose up -d'`.
+Hosted apps on macOS: no nginx, so add site URLs on its page; Processes lists Docker containers only.
 
 ## Operate
 
