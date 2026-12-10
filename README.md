@@ -89,7 +89,7 @@ not shown. This needs root on the host: the container runs `privileged` with `pi
 are possible (no shell). `HOST_CONTROL=off` in `.env` turns process view/control off (site checks only).
 On macOS (Docker Desktop) Docker works; host PM2/launchd are outside Docker's VM and are not seen.
 
-**Projects.** Folders under the project folders (setting `projectRoots`, default `/root/projects`, `/projects`) that
+**Projects.** Folders under the project folders (button "Project folders"; default `/root/projects`, `/projects`) that
 contain package.json, pyproject.toml, requirements.txt, a compose file, go.mod, … or git (top-most folder wins). Each shows
 its size and installed packages/builds, what runs it (PM2 apps by working folder, systemd units by WorkingDirectory/
 ExecStart, Compose containers by working_dir label, other processes whose working folder is inside, e.g. `uv run` or
@@ -111,7 +111,8 @@ exited with an error, systemd unit failed).
 ## Disk cleanup
 
 Rules with fixed behaviour; the page sets their limits and which ones run on the schedule (daily or weekly at a
-local time, default 03:00 Asia/Dhaka). Each rule shows what it would free now and the exact items (Show), and
+local time, default 03:00 in `HUB_TIMEZONE` or the host's time zone; this server: Asia/Dhaka). Rules whose folders do not
+exist on a machine simply find nothing. `HOST_CONTROL=docker` (macOS) keeps only the Docker rules; `off` turns all off. Each rule shows what it would free now and the exact items (Show), and
 has Run now; "Run scheduled rules now" runs every switched-on rule. Freed space is measured with `df` before and
 after each rule.
 

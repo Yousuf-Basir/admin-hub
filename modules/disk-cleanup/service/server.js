@@ -166,7 +166,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     token,
     settings: createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json'),
     state: createState(process.env.STATE_FILE ?? '/data/state.json'),
-    host: createHost({ nsenter: process.env.HOST_EXEC !== 'local' }),
+    host: createHost({ nsenter: process.env.HOST_EXEC !== 'local', mode: process.env.HOST_CONTROL ?? 'on' }),
     auditFile: process.env.AUDIT_FILE ?? '/data/runs.jsonl',
   });
   const host = process.env.HOST ?? '0.0.0.0', port = Number(process.env.PORT ?? 3047);

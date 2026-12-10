@@ -148,7 +148,7 @@ test('docker images: unused and old only; untag by name, never force', async () 
 
 test('settings: defaults, validation, new kinds appear switched off, manual rules never scheduled', () => {
   const s = validate({});
-  assert.equal(s.timezone, 'Asia/Dhaka');
+  assert.ok(s.timezone); // host time zone by default
   assert.ok(s.rules.find((r) => r.id === 'docker-images').enabled);
   assert.equal(s.rules.find((r) => r.id === 'node-modules').enabled, false);
   const partial = validate({ rules: [{ id: 'journal', kind: 'journal', enabled: true, params: { maxMB: 100 } }] });
@@ -170,7 +170,7 @@ test('schedule: due once per local day in its time zone, next run computed', () 
   assert.equal(dueSlot(s, new Date('2026-12-10T20:55:00Z'), null), null); // 02:55
   assert.equal(dueSlot(s, new Date('2026-12-11T01:00:00Z'), null), null); // 07:00, too late
   assert.equal(nextRun(s, new Date('2026-12-10T12:00:00Z')), '2026-12-10T21:00:00.000Z');
-  const w = validate({ schedule: { frequency: 'weekly', weekday: 'fri', time: '03:00' } });
+  const w = validate({ schedule: { frequency: 'weekly', weekday: 'fri', time: '03:00' }, timezone: 'Asia/Dhaka' });
   assert.equal(dueSlot(w, at, null), '2026-12-11'); // Dec 11 2026 is a Friday
   assert.equal(dueSlot({ ...w, schedule: { ...w.schedule, weekday: 'mon' } }, at, null), null);
   assert.equal(nextRun(validate({ schedule: { frequency: 'off' } })), null);
@@ -267,4 +267,16 @@ test('docker volumes: only unused ones; anonymous on schedule, named only when t
   await execute(h, named, { now, only: [] });
   await execute(h, named, { now, only: ['shop_db'] });
   assert.deepEqual(calls.filter((c) => c.startsWith('DELETE')), [`DELETE /volumes/${hex('a')}`, 'DELETE /volumes/shop_db']);
+});
+
+test('HOST_CONTROL=docker runs only Docker rules; off runs none', async () => {
+  const root = tmp();
+  const h = hostFor(root, { mode: 'docker', docker: async (m, p) => (p.startsWith('/images') || p.startsWith('/containers') ? [] : { Volumes: [], BuildCache: [] }) });
+  assert.match((await preview(h, rule('npm-cache'))).error, /HOST_CONTROL=on/);
+  assert.equal((await preview(h, rule('docker-images'))).error, undefined);
+  const off = hostFor(root, { mode: 'off' });
+  assert.match((await preview(off, rule('docker-images'))).error, /off/);
+  const r = await execute(off, rule('npm-cache'));
+  assert.equal(r.removed.length, 0);
+  assert.ok(r.skipped);
 });

@@ -108,7 +108,14 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
       if (refresh) setRefreshing(true);
       return call('GET', '/projects' + (refresh ? '?refresh=1' : '')).then(setData, function (e) { setMsg({ severity: 'error', title: e.message }); }).finally(function () { setRefreshing(false); });
     }
+    var _f = useState(null), folders = _f[0], setFolders = _f[1]; // { text, settings } while editing
     useEffect(function () { load(); }, []);
+    function editFolders() { call('GET', '/status').then(function (r) { setFolders({ text: (r.settings.projectRoots || []).join('\n'), settings: r.settings }); }); }
+    function saveFolders() {
+      var roots = folders.text.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+      call('PUT', '/settings', Object.assign({}, folders.settings, { projectRoots: roots }))
+        .then(function () { setFolders(null); return load(true); }, function (e) { setMsg({ severity: 'error', title: e.message }); });
+    }
     function report(j) {
       var label = j.action === 'stop' ? 'stopped' : j.action === 'clean' ? 'stopped, only code kept' : 'deleted';
       setMsg({ severity: j.ok ? 'success' : 'warning', title: (j.name || j.project) + ': ' + (j.error ? j.error : label + (j.ok ? '' : ' with problems')),
@@ -149,7 +156,14 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
       h('div', { style: st.bar },
         h('div', { style: { flex: '1 1 240px' } }, h(ui.Input, { prefix: h(ui.Icon, { name: 'search' }), placeholder: 'Filter projects', value: q, onChange: function (e) { setQ(e.currentTarget.value); } })),
         h('span', { style: st.muted }, data.projects.length + ' projects · ' + gb(total) + ', of which ' + gb(deps) + ' installed packages and builds' + (data.at ? ' · scanned ' + new Date(data.at).toLocaleTimeString() : '')),
+        h(ui.Button, { icon: 'folder', variant: 'secondary', onClick: editFolders }, 'Project folders'),
         h(ui.Button, { icon: 'sync', variant: 'secondary', disabled: refreshing, onClick: function () { load(true); } }, refreshing ? 'Scanning…' : 'Scan again')),
+      folders ? h('div', { style: Object.assign({}, st.card, { marginBottom: 16 }) },
+        h(ui.Field, { label: 'Project folders (one per line)', description: 'Each sub-folder with package.json, pyproject.toml, requirements.txt, a compose file or git is a project.' },
+          h(ui.TextArea, { rows: 3, value: folders.text, onChange: function (e) { setFolders(Object.assign({}, folders, { text: e.currentTarget.value })); } })),
+        h('div', { style: { display: 'flex', gap: 8 } },
+          h(ui.Button, { icon: 'save', onClick: saveFolders }, 'Save and scan'),
+          h(ui.Button, { variant: 'secondary', onClick: function () { setFolders(null); } }, 'Cancel'))) : null,
       data.error ? h(ui.Alert, { severity: 'error', title: 'Scan failed: ' + data.error }) : null,
       h('div', { style: st.card }, rows.map(function (p) {
         var busy = Boolean(working && working.id === p.id);
@@ -167,7 +181,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
             p.processes.some(function (x) { return x.ok; }) ? h(ui.Button, { size: 'sm', variant: 'secondary', icon: 'square-shape', disabled: busy || !!working, onClick: function () { setDlg({ p: p, action: 'stop' }); } }, 'Stop') : null,
             p.depBytes || p.processes.length ? h(ui.Button, { size: 'sm', variant: 'secondary', icon: 'trash-alt', disabled: busy || !!working, onClick: function () { setDlg({ p: p, action: 'clean' }); } }, 'Keep only code') : null,
             h(ui.Button, { size: 'sm', variant: 'destructive', icon: 'trash-alt', disabled: busy || !!working, onClick: function () { setDlg({ p: p, action: 'delete', confirm: '', keepCopy: true, siteFiles: true, sites: p.sites.filter(function (s) { return s.why !== 'name matches'; }).map(function (s) { return s.file; }) }); } }, 'Delete…')));
-      }), rows.length ? null : h('div', { style: st.muted }, 'No projects found under ' + '(Settings: project folders)')),
+      }), rows.length ? null : h('div', { style: st.muted }, 'No projects found. Set the folders that hold your projects with "Project folders".')),
       h('p', { style: st.small }, 'Projects are folders under the project folders with package.json, pyproject.toml, requirements.txt, a compose file or git. ' +
         '"Stop" stops its PM2 apps, systemd services (also disabled at boot), containers and other processes running in the folder. ' +
         '"Keep only code" also removes it from PM2 and deletes node_modules, .venv, .next and caches (reinstall and add it to PM2 again to run it). "Delete" removes it from PM2/systemd/Docker, the nginx sites you tick and the folder; ' +

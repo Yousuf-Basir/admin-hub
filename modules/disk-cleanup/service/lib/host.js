@@ -27,7 +27,7 @@ export function checkFolder(p) {
   return null;
 }
 
-export function createHost({ nsenter = true, socket = '/var/run/docker.sock', extraPath = '/root/.local/bin' } = {}) {
+export function createHost({ nsenter = true, socket = '/var/run/docker.sock', extraPath = '/root/.local/bin', mode = 'on' } = {}) {
   function exec(bin, args, { timeout = 15 * 60000, allowFail = false } = {}) {
     const [cmd, argv] = nsenter ? ['nsenter', ['-t', '1', '-m', '-u', '-i', '-n', '-p', '--', bin, ...args]] : [bin, args];
     return new Promise((resolve, reject) => {
@@ -100,6 +100,7 @@ export function createHost({ nsenter = true, socket = '/var/run/docker.sock', ex
     return r.stdout;
   }
   async function availBytes() {
+    if (mode !== 'on') return 0; // no host access: freed space is not measured
     const { stdout } = await exec('df', ['-B1', '--output=avail', '/']);
     return Number(stdout.trim().split('\n').pop());
   }
@@ -116,5 +117,5 @@ export function createHost({ nsenter = true, socket = '/var/run/docker.sock', ex
   }
   async function truncate(p) { await exec('truncate', ['-s', '0', '--', p]); }
 
-  return { exec, docker, sizes, size, list, exists, readText, realpath, homes, runningExes, runningCwds, processArgs, availBytes, remove, truncate };
+  return { mode, exec, docker, sizes, size, list, exists, readText, realpath, homes, runningExes, runningCwds, processArgs, availBytes, remove, truncate };
 }

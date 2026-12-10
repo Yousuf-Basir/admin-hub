@@ -23,6 +23,10 @@ services:
       STATE_FILE: /data/state.json
       AUDIT_FILE: /data/runs.jsonl
       TOKEN_FILE: /run/hub-secrets/modules/disk-cleanup.token
+      # on: all rules | docker: Docker rules only (e.g. macOS) | off: none. Same switch as Hosted apps.
+      HOST_CONTROL: ${HOST_CONTROL:-on}
+      # Schedule time zone for a fresh install (default: the host's /etc/localtime).
+      HUB_TIMEZONE: ${HUB_TIMEZONE:-}
     volumes:
       - ./service:/app:ro
       - ../../data/disk-cleanup:/data

@@ -15,7 +15,7 @@ async function setup(clock) {
   fs.mkdirSync(path.join(chrome, 'scoped_dirOLD'), { recursive: true });
   const t = (Date.now() - 10 * 86400000) / 1000; fs.utimesSync(path.join(chrome, 'scoped_dirOLD'), t, t);
   const settings = createSettings(path.join(dir, 'settings.json'));
-  settings.save({ rules: [{ id: 'chrome', kind: 'old-files', enabled: true, params: { folder: chrome, pattern: 'scoped_dir*', olderThanDays: 2 } }, { id: 'node-modules', kind: 'node-modules', params: { roots: [path.join(dir, 'projects')] } }] });
+  settings.save({ timezone: 'Asia/Dhaka', rules: [{ id: 'chrome', kind: 'old-files', enabled: true, params: { folder: chrome, pattern: 'scoped_dir*', olderThanDays: 2 } }, { id: 'node-modules', kind: 'node-modules', params: { roots: [path.join(dir, 'projects')] } }] });
   // Only the chrome rule may act in this test: every other kind sees an empty machine.
   const host = Object.assign(createHost({ nsenter: false }), {
     homes: async () => [path.join(dir, 'root')], runningExes: async () => [], runningCwds: async () => [], processArgs: async () => '',

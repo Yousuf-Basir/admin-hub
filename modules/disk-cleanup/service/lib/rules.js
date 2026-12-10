@@ -15,6 +15,7 @@ const inUse = (exes, dir) => exes.some((e) => e === dir || e.startsWith(dir + '/
 
 export const KINDS = {
   'docker-images': {
+    docker: true,
     label: 'Unused Docker images',
     description: 'Images no container uses (running or stopped), created more than N days ago. A stack that is down will pull its image again when started.',
     params: [{ key: 'olderThanDays', label: 'Older than (days)', type: 'number', min: 1, max: 3650 }],
@@ -37,6 +38,7 @@ export const KINDS = {
   },
 
   'docker-volumes-anon': {
+    docker: true,
     label: 'Unused anonymous Docker volumes',
     description: 'Volumes with a random name (left behind by removed containers) that no container uses, created more than N days ago. Named volumes are never touched here.',
     params: [{ key: 'olderThanDays', label: 'Older than (days)', type: 'number', min: 1, max: 3650 }],
@@ -47,6 +49,7 @@ export const KINDS = {
   },
 
   'docker-volumes': {
+    docker: true,
     label: 'Unused named Docker volumes', manual: true,
     description: 'Named volumes no container uses (running or stopped). They can hold a stack\'s data (databases, uploads), so they are never deleted on a schedule: tick the ones to delete.',
     params: [], defaults: {}, validate: () => ({}),
@@ -55,6 +58,7 @@ export const KINDS = {
   },
 
   'docker-build-cache': {
+    docker: true,
     label: 'Docker build cache',
     description: 'Build cache not used for N days.',
     params: [{ key: 'olderThanDays', label: 'Unused for (days)', type: 'number', min: 1, max: 3650 }],
@@ -357,8 +361,17 @@ async function capped(h, max, where) {
   return { items, bytes: sum(items) };
 }
 
+// HOST_CONTROL=docker (e.g. macOS) runs only the Docker rules; off runs none.
+function unavailable(h, kind) {
+  if (h.mode === 'off') return 'Disk cleanup is off on this machine (HOST_CONTROL=off)';
+  if (h.mode === 'docker' && !kind.docker) return 'Needs HOST_CONTROL=on (a Linux host); this machine only allows Docker rules';
+  return null;
+}
+
 export async function preview(h, rule, now = Date.now()) {
   const started = Date.now();
+  const off = unavailable(h, KINDS[rule.kind]);
+  if (off) return { items: [], bytes: 0, error: off, at: new Date().toISOString() };
   try {
     const r = await KINDS[rule.kind].preview(h, rule.params, now);
     return { ...r, at: new Date().toISOString(), ms: Date.now() - started };
@@ -370,6 +383,8 @@ export async function preview(h, rule, now = Date.now()) {
 // Deletes what preview() lists now (recomputed at run time). `only` limits it to chosen paths (manual rules).
 export async function execute(h, rule, { now = Date.now(), only = null } = {}) {
   const kind = KINDS[rule.kind];
+  const off = unavailable(h, kind);
+  if (off) return { rule: rule.id, name: rule.name, ok: true, freedBytes: 0, plannedBytes: 0, removed: [], errors: [], skipped: off };
   const before = await h.availBytes();
   const errors = [], removed = [];
   let planned = 0;

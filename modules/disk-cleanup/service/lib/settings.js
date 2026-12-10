@@ -26,6 +26,19 @@ export const DEFAULT_RULES = [
   { id: 'next-builds', kind: 'next-builds', enabled: false },
 ];
 
+// Default time zone: HUB_TIMEZONE or TZ, else the host's /etc/localtime (seen through PID 1), else UTC.
+export function hostTimezone() {
+  const env = process.env.HUB_TIMEZONE || process.env.TZ;
+  if (env && validTz(env)) return env;
+  for (const f of ['/proc/1/root/etc/localtime', '/etc/localtime']) {
+    try { const z = /zoneinfo\/(.+)$/.exec(fs.readlinkSync(f))?.[1]; if (z && validTz(z)) return z; } catch { /* not a link */ }
+  }
+  for (const f of ['/proc/1/root/etc/timezone', '/etc/timezone']) {
+    try { const z = fs.readFileSync(f, 'utf8').trim(); if (z && validTz(z)) return z; } catch { /* missing */ }
+  }
+  return 'UTC';
+}
+
 function validTz(tz) { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } }
 
 export function validate(input = {}) {
@@ -36,7 +49,7 @@ export function validate(input = {}) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw bad('Time must look like 03:00');
   const weekday = sched.weekday ?? 'fri';
   if (!WEEKDAYS.includes(weekday)) throw bad('Weekday must be sun … sat');
-  const timezone = String(input.timezone ?? 'Asia/Dhaka');
+  const timezone = String(input.timezone ?? hostTimezone());
   if (!validTz(timezone)) throw bad(`Unknown time zone "${timezone}"`);
 
   const given = Array.isArray(input.rules) ? input.rules : DEFAULT_RULES;
