@@ -114,6 +114,7 @@ after each rule.
 | System journal | `journalctl --vacuum-size` |
 | apt package downloads | `apt-get clean` |
 | Old files (any number) | Entries matching a name pattern, unchanged for N days, in one folder (default: headless Chrome `scoped_dir*`) |
+| Inactive Next.js builds | Manual only: `.next` of inactive projects (same rules as node_modules below) |
 | Inactive node_modules | Manual only: lists `node_modules` of projects with no file changed for N days and no running process inside; deletes only the ticked ones |
 
 Safety: deletes go through one function that only accepts a path strictly inside the rule's own folder, resolves

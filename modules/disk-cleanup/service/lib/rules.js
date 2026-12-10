@@ -263,9 +263,17 @@ export const KINDS = {
     },
   },
 
-  'node-modules': {
-    label: 'Inactive node_modules', manual: true,
-    description: 'node_modules of projects where no other file changed for N days. Never deleted on a schedule: tick the ones to delete. npm install brings them back.',
+  'node-modules': inactiveKind('node_modules', 'Inactive node_modules',
+    'node_modules of projects where no other file changed for N days. Never deleted on a schedule: tick the ones to delete. npm install brings them back.'),
+  'next-builds': inactiveKind('.next', 'Inactive Next.js builds',
+    '.next build output of projects where no other file changed for N days. Never deleted on a schedule: tick the ones to delete. npm run build brings it back.'),
+};
+
+// Manual-only kind: folders named `name` in projects with no other file changed for N days and no running process inside.
+function inactiveKind(name, label, description) {
+  const SKIP = ['node_modules', '.git', '.next', 'dist', '.cache'];
+  return {
+    label, description, manual: true,
     params: [
       { key: 'roots', label: 'Project folders (one per line)', type: 'folders' },
       { key: 'inactiveDays', label: 'Inactive for (days)', type: 'number', min: 7, max: 3650 },
@@ -281,22 +289,23 @@ export const KINDS = {
       const items = [];
       const since = `@${Math.floor((now - p.inactiveDays * DAY) / 1000)}`;
       const live = [...(await h.runningCwds()), ...(await h.runningExes())];
+      const prune = (names) => ['(', ...names.flatMap((n, i) => (i ? ['-o', '-name', n] : ['-name', n])), ')', '-prune'];
       let skipped = 0;
       for (const root of p.roots) {
-        const r = await h.exec('find', [root, '-xdev', '(', '-name', '.git', '-o', '-name', '.cache', '-o', '-name', '.next', '-o', '-name', 'dist', ')', '-prune', '-o', '-type', 'd', '-name', 'node_modules', '-prune', '-print0'], { allowFail: true });
-        for (const nm of r.stdout.split('\0').filter(Boolean)) {
-          const project = path.posix.dirname(nm);
-          const recent = await h.exec('find', [project, '-xdev', '(', '-name', 'node_modules', '-o', '-name', '.git', '-o', '-name', '.next', '-o', '-name', 'dist', ')', '-prune', '-o', '-type', 'f', '-newermt', since, '-print', '-quit'], { allowFail: true });
+        const r = await h.exec('find', [root, '-xdev', ...prune(SKIP.filter((n) => n !== name)), '-o', '-type', 'd', '-name', name, '-prune', '-print0'], { allowFail: true });
+        for (const dir of r.stdout.split('\0').filter(Boolean)) {
+          const project = path.posix.dirname(dir);
+          const recent = await h.exec('find', [project, '-xdev', ...prune(SKIP), '-o', '-type', 'f', '-newermt', since, '-print', '-quit'], { allowFail: true });
           if (recent.stdout.trim()) continue;
           if (live.some((d) => d === project || d.startsWith(project + '/'))) { skipped++; continue; } // a running app uses it
-          items.push({ path: nm, within: root, label: path.posix.relative(root, project) || '.', note: root });
+          items.push({ path: dir, within: root, label: path.posix.relative(root, project) || '.', note: root });
         }
       }
-      const r = await withSizes(h, items);
-      return { ...r, note: skipped ? `${skipped} inactive project(s) with a running app are not listed.` : null };
+      const res = await withSizes(h, items);
+      return { ...res, note: skipped ? `${skipped} inactive project(s) with a running app are not listed.` : null };
     },
-  },
-};
+  };
+}
 
 async function withSizes(h, items) {
   const s = await h.sizes(items.map((i) => i.path));

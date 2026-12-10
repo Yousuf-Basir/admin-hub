@@ -21,6 +21,7 @@ export const DEFAULT_RULES = [
   { id: 'apt-cache', kind: 'apt-cache', enabled: true },
   { id: 'chrome-headless', kind: 'old-files', name: 'Old headless Chrome profiles', enabled: true, params: { folder: '/root/.config/google-chrome-headless', pattern: 'scoped_dir*', olderThanDays: 2 } },
   { id: 'node-modules', kind: 'node-modules', enabled: false },
+  { id: 'next-builds', kind: 'next-builds', enabled: false },
 ];
 
 function validTz(tz) { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } }

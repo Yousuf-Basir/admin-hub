@@ -220,3 +220,21 @@ test('bun cache: deleted only over the limit', async () => {
   assert.equal(fs.existsSync(path.join(root, 'root/.bun/install/cache')), false);
   assert.ok(fs.existsSync(path.join(root, 'root/.bun/bin/bun')));
 });
+
+test('Next.js builds: inactive projects only, running apps skipped', async () => {
+  const root = tmp(), projects = path.join(root, 'projects');
+  for (const p of ['old', 'running', 'active']) {
+    write(path.join(projects, p, 'package.json')); age(path.join(projects, p, 'package.json'), 100);
+    write(path.join(projects, p, '.next/server/page.js'), 16384);
+  }
+  write(path.join(projects, 'active/app/page.tsx'));
+  const h = hostFor(root, { runningCwds: async () => [path.join(projects, 'running')] });
+  const r = rule('next-builds', { roots: [projects], inactiveDays: 30 });
+  const pv = await preview(h, r);
+  assert.deepEqual(pv.items.map((i) => i.label), ['old']);
+  assert.match(pv.note, /1 inactive project/);
+  await execute(h, r, { only: pv.items.map((i) => i.path) });
+  assert.equal(fs.existsSync(path.join(projects, 'old/.next')), false);
+  assert.ok(fs.existsSync(path.join(projects, 'old/package.json')));
+  assert.ok(fs.existsSync(path.join(projects, 'running/.next')));
+});
