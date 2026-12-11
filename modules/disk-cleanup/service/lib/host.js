@@ -69,7 +69,8 @@ export function createHost({ socket = '/var/run/docker.sock', extraPath = '/root
         });
       });
       req.on('timeout', () => req.destroy(new Error('Docker API timed out')));
-      req.on('error', reject);
+      req.on('error', (e) => reject(['ECONNREFUSED', 'ENOENT'].includes(e.code)
+        ? Object.assign(new Error('Docker is not running (its socket does not answer)'), { status: 502 }) : e));
       req.end();
     });
   }
