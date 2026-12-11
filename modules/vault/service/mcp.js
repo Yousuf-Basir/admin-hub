@@ -1,15 +1,22 @@
 #!/usr/bin/env node
 // Stdio MCP server giving Hermes search/read/add/update/delete on the vault.
 // Newline-delimited JSON-RPC 2.0; stdout carries protocol messages only.
+import * as fs from 'node:fs';
+import path from 'node:path';
 import * as readline from 'node:readline';
 import { openVault, loadKey } from './lib/store.js';
 
-// Repository root (modules/vault/service/ → ../../../).
-const BASE = new URL('../../../', import.meta.url).pathname;
-const vault = openVault({
-  file: process.env.VAULT_DB ?? `${BASE}data/vault/vault.sqlite`,
-  key: loadKey(process.env.VAULT_KEY_FILE ?? `${BASE}secrets/vault_key`),
-});
+// The installed hub keeps its vault in <HUB_STATE>/data/vault (default /var/lib/admin-hub); VAULT_DB / VAULT_KEY_FILE
+// point elsewhere (e.g. a development checkout).
+const STATE = process.env.HUB_STATE ?? '/var/lib/admin-hub';
+const DB = process.env.VAULT_DB ?? `${STATE}/data/vault/vault.sqlite`;
+// Started as root (e.g. by an agent running as root): act as the vault's own account, so SQLite's -wal/-shm files
+// stay owned by it and the Vault page keeps working.
+if (process.getuid?.() === 0) {
+  const st = fs.statSync(path.dirname(DB));
+  if (st.uid !== 0) { process.setgid(st.gid); process.setuid(st.uid); }
+}
+const vault = openVault({ file: DB, key: loadKey(process.env.VAULT_KEY_FILE ?? `${STATE}/secrets/vault_key`) });
 // Name recorded in the audit log for this agent: `--agent <name>` or VAULT_AGENT, otherwise the
 // name the MCP client reports when it connects (e.g. claude-code, codex-mcp-client), else "mcp-agent".
 const argAt = process.argv.indexOf('--agent');

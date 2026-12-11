@@ -30,7 +30,7 @@ const HELP = `admin-hub — manage this machine's Admin hub
   sso [--user NAME --email E]   set up passkey sign-in (Pocket ID client + group; with --user also a first admin
                              and a one-time link to register a passkey)
   passkey-link <user>        one-time Pocket ID sign-in link (e.g. a new device)
-  proxy nginx|caddy <domain> [--id <domain>]   reverse-proxy config for HTTPS
+  proxy nginx|caddy <domain> [--id <domain>] [--passkey-only]   reverse-proxy config for HTTPS
   selftest                   sign in to Grafana locally, call every module page, check Prometheus targets
   backup [--file F]          upload a backup to Google Drive now, or write an encrypted local file
   restore <file> [--force]   restore a backup (stops the hub, restores, starts it)
@@ -251,44 +251,67 @@ const commands = {
   },
 
   proxy() {
-    const [kind, domain] = args;
     const id = opt('--id');
-    if (!['nginx', 'caddy'].includes(kind) || !domain) die('usage: admin-hub proxy nginx|caddy <domain> [--id <pocket-id domain>]');
+    const passkeyOnly = flag('--passkey-only');
+    const [kind, domain] = args;
+    if (!['nginx', 'caddy'].includes(kind) || !domain) die('usage: admin-hub proxy nginx|caddy <domain> [--id <pocket-id domain>] [--passkey-only]');
     const cfg = config();
     const g = cfg.ports.grafana, p = cfg.ports.pocketId;
     if (kind === 'caddy') {
-      console.log(`${domain} {\n\treverse_proxy 127.0.0.1:${g}\n}`);
+      console.log(`${domain} {\n${passkeyOnly ? '\t@pwlogin {\n\t\tmethod POST\n\t\tpath /login\n\t}\n\trespond @pwlogin 403\n' : ''}\treverse_proxy 127.0.0.1:${g}\n}`);
       if (id) console.log(`${id} {\n\treverse_proxy 127.0.0.1:${p}\n}`);
       return;
     }
-    const block = (name, port) => `server {
+    const headers = `        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;`;
+    const server = (name, body) => `server {
+    listen 80;
+    listen [::]:80;
+    server_name ${name};
+    return 301 https://${name}$request_uri;
+}
+
+server {
     listen 443 ssl;
     listen [::]:443 ssl;
     http2 on;
     server_name ${name};
-    # ssl_certificate /etc/letsencrypt/live/${name}/fullchain.pem;
-    # ssl_certificate_key /etc/letsencrypt/live/${name}/privkey.pem;
-    client_max_body_size 20m;
-    location / {
-        proxy_pass http://127.0.0.1:${port};
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_read_timeout 300s;
-    }
-}
-server {
-    listen 80;
-    listen [::]:80;
-    server_name ${name};
-    return 301 https://$host$request_uri;
+    ssl_certificate /etc/letsencrypt/live/${name}/fullchain.pem;      # your certificate
+    ssl_certificate_key /etc/letsencrypt/live/${name}/privkey.pem;
+${body}
 }`;
-    console.log(`# Needs once in the http block: map $http_upgrade $connection_upgrade { default upgrade; '' close; }\n${block(domain, g)}`);
-    if (id) console.log(block(id, p));
+    console.log(`# Admin hub: ${domain} -> Grafana 127.0.0.1:${g}
+map $http_upgrade $hub_connection_upgrade {
+    default upgrade;
+    '' close;
+}
+${server(domain, `    client_max_body_size 20m;
+    location = /metrics { return 404; }
+${passkeyOnly ? `    # Passkey-only: the local admin password works only on the machine itself (http://127.0.0.1:${g}).
+    location = /login {
+        if ($request_method = POST) { return 403; }
+        proxy_pass http://127.0.0.1:${g};
+${headers}
+    }
+` : ''}    location / {
+        proxy_pass http://127.0.0.1:${g};
+${headers}
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $hub_connection_upgrade;
+        proxy_read_timeout 300s;
+    }`)}`);
+    if (id) console.log(`\n# Pocket ID: ${id} -> 127.0.0.1:${p}\n${server(id, `    client_max_body_size 2m;
+    location / {
+        proxy_pass http://127.0.0.1:${p};
+${headers}
+        # Pocket ID sends larger response headers than nginx buffers by default.
+        proxy_busy_buffers_size 512k;
+        proxy_buffers 4 512k;
+        proxy_buffer_size 256k;
+    }`)}`);
   },
 
   async selftest() {

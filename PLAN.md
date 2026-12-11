@@ -20,7 +20,7 @@
 ## Future modules
 
 
-## Phase: native install, no Docker (planned 2026-12-10; M1 done 2026-12-11, branch `native`)
+## Phase: native install, no Docker (planned 2026-12-10; done 2026-12-11)
 
 Goal: `curl -fsSL https://raw.githubusercontent.com/Yousuf-Basir/admin-hub/main/install.sh | sudo bash`
 installs and starts the hub on Linux or macOS without Docker or a VM; the hub talks to the system directly.
@@ -77,7 +77,15 @@ Milestones (each tested before the next)
    process (3 static); Projects 32; Disk cleanup preview of all rules; backup of the live test state restored elsewhere
    (3 DBs integrity ok, owners kept). Tests: hubd 13, backup 4, disk-cleanup 18, disk-usage 5, hosted-apps 18,
    media-cleanup 28, vault 8.
-3. Installer, CLI and release workflow; install/upgrade/uninstall tested on a throwaway Linux machine and on the Mac mini.
+3. (done 2026-12-11) `install.sh` (bash 3.2; accounts via useradd / dscl; systemd unit or LaunchDaemon + newsyslog; hub.env
+   with free ports; health = every process running and listening; crash loop -> rollback in ~30 s), `admin-hub` command
+   (status, logs, start/stop/restart [name], selftest, update, rollback, password, sso, passkey-link, proxy, backup,
+   restore, uninstall), `scripts/release.sh`, CI (tests on Linux + macOS; install/sso/update/backup/restore/uninstall
+   on ubuntu x86 + arm and macOS; release on tags). Verified on Ubuntu 24.04 + Fedora 45 containers and the Mac mini
+   (macOS 26 arm64: launchd, BSD du, per-user PM2, passkey sign-in), Mac mini left clean afterwards.
+   Found and fixed on the way: macOS /var symlink broke Media cleanup's guard; launchd refuses an immediate reload
+   after unload; Grafana's 13 bundled data source backends used ~360 MB (now off except Prometheus: Mac total
+   1.27 -> 0.91 GB); Pocket ID consent page (client now skips consent).
 4. Move this server from Docker to native: backup, stop the Docker stack (kept for rollback), restore into the native layout,
    same ports so nginx is unchanged, verify every page, SSO, alerts and the 04:00 backup; remove the Docker stack after a week.
 5. Docs: README (install, update, uninstall, macOS, ports, security model), AGENTS.md.

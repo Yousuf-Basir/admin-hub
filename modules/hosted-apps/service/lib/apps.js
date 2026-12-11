@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 
-// Sites from server_name in sites-enabled/ and conf.d/ (comments ignored): https if that server
+// Sites from server_name in sites-enabled/, conf.d/ and servers/ (Homebrew's nginx) (comments ignored): https if that server
 // block listens on 443; local ports it proxies to (proxy_pass to 127.0.0.1/localhost, or an upstream).
 function servers(dir) {
   const hosts = new Map();
-  for (const sub of ['sites-enabled', 'conf.d']) {
+  for (const sub of ['sites-enabled', 'conf.d', 'servers']) {
     let names = [];
     try { names = fs.readdirSync(path.join(dir, sub)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     for (const f of names) {
-      if (sub === 'conf.d' && !f.endsWith('.conf')) continue;
+      if (sub !== 'sites-enabled' && !f.endsWith('.conf')) continue;
       let text;
       try { text = fs.readFileSync(path.join(dir, sub, f), 'utf8').replace(/#.*$/gm, ''); } catch { continue; } // dangling symlink, folder
       const upstreams = new Map([...text.matchAll(/\bupstream\s+(\S+)\s*\{([^}]*)\}/g)].map(([, n, body]) => [n, [...body.matchAll(/\bserver\s+(?:127\.0\.0\.1|localhost|\[::1\])?:(\d+)/g)].map((m) => Number(m[1]))]));

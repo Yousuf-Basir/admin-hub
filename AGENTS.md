@@ -12,10 +12,14 @@ the owner keeps them in a private repo (`SERVER.md` there). If such a file is av
   (hostnames, e-mail addresses, client or project names). The repo is public.
 - Services: Node standard library only, no build steps; every service listens on 127.0.0.1 and is reached only
   through Grafana's Admin-only plugin proxy with the module token.
-- Test destructive features only on throwaway files/processes; test a fresh install in a scratch prefix with other
-  ports before changing a live install.
-- After changes: run module tests, restart affected services, verify in a browser (desktop + 390 px),
-  update README/AGENTS/PLAN, commit and push.
+- Everything must work on Linux (systemd) and macOS 13+: no GNU-only flags without a macOS path (or a documented
+  Linux-only feature), bash 3.2 in shell scripts, no `/proc` without a fallback. Test with `TMPDIR` behind a symlink
+  (macOS `/var` -> `/private/var`).
+- Test destructive features only on throwaway files/processes. Test installer changes on a throwaway machine first:
+  a systemd container (`docker run -d --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw
+  jrei/systemd-ubuntu:24.04`, then `install.sh --release-file` with a tarball from `scripts/release.sh`), and CI.
+- After changes: `sudo scripts/test.sh`, `sudo admin-hub selftest` on a test install, verify pages in a browser
+  (desktop + 390 px), update README/AGENTS/PLAN, commit and push; release with a `vX.Y.Z` tag.
 
 ## Decisions
 
@@ -29,22 +33,24 @@ the owner keeps them in a private repo (`SERVER.md` there). If such a file is av
   optional AI formatting through any OpenAI-compatible API.
 - Backup: encrypted daily backup to Google Drive (OAuth with PKCE + `drive.file`, redirect through the Grafana plugin
   proxy so only a signed-in admin can connect), keep N copies; `restore.mjs` restores.
-- Hosted apps: site checks (status, latency, TLS expiry) from nginx + manual URLs; Processes (PM2/Docker/systemd
-  start/stop/restart, audited); Projects tab (stop / keep only code / delete a project, as background jobs because the
+- Hosted apps: site checks (status, latency, TLS expiry) from nginx + manual URLs; Processes (PM2 per account,
+  Docker, systemd on Linux, launchd on macOS; start/stop/restart, audited); Projects tab (stop / keep only code / delete a project, as background jobs because the
   Grafana proxy times out long requests).
 - Disk cleanup: fixed rule kinds in `service/lib/rules.js` (settings set only limits, folders, schedule); preview lists
   exact items, run deletes exactly the re-computed preview; daily schedule in the host time zone; `HOST_CONTROL`
   (on / docker / off) limits what it may touch.
-- 2026-12-11, owner decisions for the next phase (PLAN.md): native install without Docker (`curl | sudo bash`),
-  Docker support dropped, system-wide install with sudo, Linux (systemd) + macOS 13+ first, repository public.
+- 2026-12-11, owner decisions: native install without Docker (`curl | sudo bash`), Docker support dropped,
+  system-wide install with sudo, Linux (systemd) + macOS 13+, repository public. Implemented: hubd supervisor
+  (`core/hubd`), per-component accounts (`adminhub`, `adminhub-vault`, `adminhub-pocket-id`, media owner, root for
+  machine-wide modules), installer with checksum-pinned components and automatic rollback, `admin-hub` command
+  (`core/cli`), `admin-hub sso` sets up Pocket ID through its API (static API key from `secrets/pocket_id_api_key`),
+  Grafana's bundled data sources off except Prometheus.
 
 ## Status
 
-- Modules: backup, disk-cleanup, disk-usage, hosted-apps, media-cleanup, vault. All tests pass with
-  `node --test test/*.test.js` in each `modules/<id>/service`.
-- Packaging: moving from Docker Compose (`main`) to a native install (branch `native`, PLAN.md "Phase: native install").
-  On `native`: `core/hubd` supervisor (tests: `cd core/hubd && node --test test/*.test.mjs`), `core/init/init.mjs`,
-  `core/vendor/{vendor.lock,fetch.sh}`, `core/hub.env.example`; no compose files. README still describes Docker until M5.
-- Test a native build side by side: copy the tree to a prefix, `core/vendor/fetch.sh <prefix>/vendor`, a hub.env with
-  `HUB_VENDOR`, `HUB_STATE`, other ports (`GRAFANA_PORT`, `PORT_<ID>`, ...) and `HOST_CONTROL=off`, then run
-  `<vendor>/node-*/bin/node core/hubd/hubd.mjs --env <file>` as root (`--check` prints what would run).
+- Modules: backup, disk-cleanup, disk-usage, hosted-apps, media-cleanup, vault. Tests: `sudo scripts/test.sh`
+  (hubd 14, backup 4, disk-cleanup 18, disk-usage 5, hosted-apps 18, media-cleanup 28, vault 8).
+- Native install verified on Ubuntu 24.04 and Fedora 45 (systemd containers), macOS 26 arm64 (a real Mac mini) and in
+  CI (ubuntu x86/arm, macOS): install, selftest, passkey sign-in through Pocket ID (OIDC flow with a one-time token),
+  update, automatic rollback of a broken release (~30 s), manual rollback, backup/restore, uninstall/purge.
+- Linux-only for now: Projects tab, Disk cleanup file rules (GNU find/du/realpath).
