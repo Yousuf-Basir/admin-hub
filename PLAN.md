@@ -86,9 +86,12 @@ Milestones (each tested before the next)
    Found and fixed on the way: macOS /var symlink broke Media cleanup's guard; launchd refuses an immediate reload
    after unload; Grafana's 13 bundled data source backends used ~360 MB (now off except Prometheus: Mac total
    1.27 -> 0.91 GB); Pocket ID consent page (client now skips consent).
-4. Move this server from Docker to native: backup, stop the Docker stack (kept for rollback), restore into the native layout,
-   same ports so nginx is unchanged, verify every page, SSO, alerts and the 04:00 backup; remove the Docker stack after a week.
-5. Docs: README (install, update, uninstall, macOS, ports, security model), AGENTS.md.
+4. (done 2026-12-11) Moved the owner's server from Docker to native v1.0.0 (installed with the public `curl | sudo bash`):
+   fresh Drive backup first, Docker stack stopped, data/secrets copied (init re-owned Docker uids), media app addresses
+   switched to 127.0.0.1 ports, `admin-hub sso` moved the Pocket ID callback to the new public address; selftest, all
+   pages in a browser, OIDC sign-in through the public URLs, Drive backup, alerts clear. The old checkout's data folder
+   and the hub's Docker images are the fallback for a week.
+5. (done 2026-12-11) Docs: README (install, command, layout, accounts, modules, macOS), AGENTS.md, module template.
 
 Trade-offs
 - No container isolation: separate users, root only for modules that act on the system, every action audited, Admin-only proxy.
