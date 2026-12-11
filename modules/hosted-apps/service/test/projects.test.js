@@ -36,7 +36,7 @@ function setup({ nginxTestFails = false } = {}) {
   const real = createRunner();
   const run = (bin, args, o = {}) => {
     if (['systemctl', 'nginx', 'kill'].includes(bin)) { calls.push(`${bin} ${args.join(' ')}`); return Promise.resolve({ stdout: '', stderr: nginxTestFails ? 'nginx: bad config' : '', code: bin === 'nginx' && nginxTestFails ? 1 : 0 }); }
-    if (bin === 'sh' && args[1]?.startsWith('for p in /proc')) return Promise.resolve({ stdout: '', stderr: '', code: 0 }); // no other processes
+    if ((bin === 'sh' && args[1]?.startsWith('for p in /proc')) || bin === 'ps' || bin === 'lsof') return Promise.resolve({ stdout: '', stderr: '', code: 0 }); // no other processes
     return real(bin, args, o);
   };
   const pm2Procs = [{ kind: 'pm2', id: '7', name: 'shop-web', state: 'online', ok: true, pid: 999999, detail: app }];
@@ -45,7 +45,8 @@ function setup({ nginxTestFails = false } = {}) {
     pm2: async (args) => { calls.push(`pm2 ${args.join(' ')}`); },
   };
   const docker = async () => [];
-  const p = createProjects({ run, docker, host, nginxDir: nginx, roots: () => [projects], hubDir: hub, archiveDir: archive, log: {} });
+  // TEST_PLATFORM=darwin runs the macOS code paths (BSD-compatible flags, Node deletes) on Linux too.
+  const p = createProjects({ run, docker, host, nginxDir: nginx, roots: () => [projects], hubDir: hub, archiveDir: archive, log: {}, platform: process.env.TEST_PLATFORM || process.platform });
   return { root, projects, app, hub, nginx, archive, calls, p };
 }
 
@@ -84,7 +85,7 @@ test('delete: needs the name, keeps a copy of what exists only here, removes PM2
   const r = await p.act(app, 'delete', { confirm: 'shop', sites: [path.join(nginx, 'sites-enabled/shop.conf')] });
   assert.equal(r.ok, true, JSON.stringify(r.steps));
   assert.equal(fs.existsSync(app), false);
-  assert.ok(calls.includes('pm2 delete 7') && calls.includes('pm2 save') && calls.includes('nginx -t') && calls.includes('systemctl reload nginx'));
+  assert.ok(calls.includes('pm2 delete 7') && calls.includes('pm2 save') && calls.includes('nginx -t') && calls.includes((process.env.TEST_PLATFORM || process.platform) === 'darwin' ? 'nginx -s reload' : 'systemctl reload nginx'));
   assert.equal(fs.existsSync(path.join(nginx, 'sites-enabled/shop.conf')), false);
   assert.equal(fs.existsSync(path.join(nginx, 'sites-available/shop.conf')), false);
   assert.ok(fs.existsSync(path.join(nginx, 'sites-enabled/other.conf')));

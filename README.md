@@ -111,7 +111,7 @@ which run fixed commands with argument lists (no shell with user input), refuse 
 | Module | Page | What it does |
 | --- | --- | --- |
 | `backup` | Backup | Encrypted daily backup of data, secrets and hub.env to your Google Drive (`drive.file` scope), keeps the newest N |
-| `hosted-apps` | Hosted apps | Sites from nginx (plus manual URLs): up/down, response time, TLS expiry, uptime, serving process; PM2 / Docker / systemd (Linux) / launchd (macOS) with start/stop/restart; Projects (Linux) |
+| `hosted-apps` | Hosted apps | Sites from nginx (plus manual URLs): up/down, response time, TLS expiry, uptime, serving process; PM2 / Docker / systemd (Linux) / launchd (macOS) with start/stop/restart; Projects |
 | `disk-cleanup` | Disk cleanup | Scheduled, previewed cleanup rules (Docker images/cache/volumes, tool caches and old versions, logs, old files, inactive `node_modules`) |
 | `disk-usage` | Disk usage | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
 | `media-cleanup` | Media Manager | Search and download through Radarr/Sonarr, downloads view, delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk |
@@ -153,10 +153,11 @@ units) on Linux, launchd jobs on macOS (`/Library/LaunchDaemons` and each user's
 `data/hosted-apps/actions.jsonl`. ssh/docker/containerd/systemd-* services, `com.apple.*` jobs and the hub itself
 cannot be stopped. `HOST_CONTROL=docker` lists containers only, `off` turns this off.
 
-**Projects** (Linux). Folders under the project folders (default `/root/projects`, `/projects`) with package.json,
+**Projects**. Folders under the project folders (default `/root/projects`, `/projects` on Linux; each user's
+`Projects`, `Developer`, `Code`, … folder on macOS; editable on the page) with package.json,
 pyproject.toml, a compose file, go.mod, … or git. Shows size, installed packages/builds, what runs it, nginx sites in
-front of it and git state. **Stop** (PM2 stop + save, systemd `disable --now`, containers stopped, other processes
-SIGTERM), **Keep only code** (also removes it from PM2 and deletes `node_modules`, `.venv`, `.next`, caches) and
+front of it and git state. **Stop** (PM2 stop + save, systemd `disable --now` or launchd unload, containers stopped,
+other processes SIGTERM), **Keep only code** (also removes it from PM2 and deletes `node_modules`, `.venv`, `.next`, caches) and
 **Delete…** (type the name; archives what exists only here to `data/hosted-apps/archive/`, removes processes, ticked
 nginx sites — `nginx -t` must pass or everything is put back — then the folder). The hub's own folders cannot be
 touched. Alerts: site down 5 min, certificate < 14 days, process failed 5 min.
@@ -165,7 +166,7 @@ touched. Alerts: site down 5 min, certificate < 14 days, process failed 5 min.
 
 Rules with fixed behaviour; the page sets limits and which run on the schedule (daily or weekly, default 03:00 in
 `HUB_TIMEZONE` or the machine's zone). Each rule shows what it would free and the exact items, and has Run now.
-On macOS only the Docker rules run (file rules use GNU tools).
+Linux and macOS (the system journal and apt rules are Linux-only).
 
 | Rule | Deletes |
 | --- | --- |
@@ -223,6 +224,6 @@ Tools: search (metadata only), get, add, update, delete. Agents on other compute
 Tested on macOS 26 (Apple Silicon) and in CI on GitHub's macOS runners. The service is a LaunchDaemon, so it starts at
 boot without anyone logging in. Disk usage defaults to Applications and Homebrew categories and the `en0` network
 interface (change on its Settings tab). Hosted apps shows launchd jobs and `brew services`; with Homebrew's nginx it
-reads sites from its config. Media Manager works with apps on the Mac or reachable over the network. Projects and
-Disk cleanup's file rules are Linux-only. For public access without nginx, a Cloudflare tunnel to
+reads sites from its config; Projects maps launchd jobs (plist WorkingDirectory/ProgramArguments) to project folders.
+Media Manager works with apps on the Mac or reachable over the network. For public access without nginx, a Cloudflare tunnel to
 `http://127.0.0.1:3040` (and `:1411` for Pocket ID) works.

@@ -1,4 +1,5 @@
 // Hosted apps: discover sites from nginx, settings, probes, Prometheus metrics, dashboard.
+import { defaultProjectRoots } from './portable.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
@@ -71,8 +72,9 @@ export function validate(s = {}) {
 
 // Folders whose sub-folders are listed on the Projects tab (not / or a system folder).
 function projectRoots(v) {
-  const list = (Array.isArray(v) ? v : ['/root/projects', '/projects']).map((r) => String(r).trim().replace(/\/+$/, '')).filter(Boolean);
-  const system = ['/', '/etc', '/usr', '/var', '/bin', '/sbin', '/lib', '/lib64', '/boot', '/proc', '/sys', '/dev', '/run', '/tmp', '/var/lib', '/var/log'];
+  const list = (Array.isArray(v) ? v : defaultProjectRoots()).map((r) => String(r).trim().replace(/\/+$/, '')).filter(Boolean);
+  const system = ['/', '/etc', '/usr', '/var', '/bin', '/sbin', '/lib', '/lib64', '/boot', '/proc', '/sys', '/dev', '/run', '/tmp', '/var/lib', '/var/log',
+    '/System', '/Library', '/Applications', '/Users', '/private', '/Volumes'];
   for (const r of list) if (!path.isAbsolute(r) || path.posix.normalize(r) !== r || system.includes(r)) throw Object.assign(new Error(`Project folder "${r}" must be an absolute path and not a system folder`), { status: 400 });
   return [...new Set(list)].slice(0, 20);
 }

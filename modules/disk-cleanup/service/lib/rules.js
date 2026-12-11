@@ -2,6 +2,7 @@
 // and "Inactive node_modules") folders. preview() lists what would go; run() deletes exactly that.
 import path from 'node:path';
 import { checkFolder } from './host.js';
+import { defaultProjectRoots } from './portable.js';
 
 const DAY = 86400000, MB = 1048576, GB = 1073741824;
 const num = (v, min, max, name) => {
@@ -233,6 +234,7 @@ export const KINDS = {
   },
 
   journal: {
+    linux: 'the systemd journal exists on Linux only',
     label: 'System journal',
     description: 'systemd journal logs, shrunk to the limit (journalctl --vacuum-size).',
     params: [{ key: 'maxMB', label: 'Keep at most (MB)', type: 'number', min: 16, max: 1e5 }],
@@ -249,6 +251,7 @@ export const KINDS = {
   },
 
   'apt-cache': {
+    linux: 'apt exists on Debian and Ubuntu only',
     label: 'apt package downloads',
     description: 'Downloaded .deb files in /var/cache/apt (apt-get clean). Installed packages are not affected.',
     params: [], defaults: {}, validate: () => ({}),
@@ -300,7 +303,7 @@ function inactiveKind(name, label, description) {
       { key: 'roots', label: 'Project folders (one per line)', type: 'folders' },
       { key: 'inactiveDays', label: 'Inactive for (days)', type: 'number', min: 7, max: 3650 },
     ],
-    defaults: { roots: ['/root/projects'], inactiveDays: 60 },
+    defaults: { roots: [defaultProjectRoots()[0] ?? (process.platform === 'darwin' ? '/Users/Shared' : '/root/projects')], inactiveDays: 60 },
     validate(p) {
       const roots = [...new Set((Array.isArray(p.roots) ? p.roots : String(p.roots ?? '').split('\n')).map((r) => String(r).trim().replace(/\/+$/, '')).filter(Boolean))];
       if (!roots.length) throw bad('Add at least one project folder');
@@ -309,7 +312,6 @@ function inactiveKind(name, label, description) {
     },
     async preview(h, p, now) {
       const items = [];
-      const since = `@${Math.floor((now - p.inactiveDays * DAY) / 1000)}`;
       const live = [...(await h.runningCwds()), ...(await h.runningExes())];
       const prune = (names) => ['(', ...names.flatMap((n, i) => (i ? ['-o', '-name', n] : ['-name', n])), ')', '-prune'];
       let skipped = 0;
@@ -317,7 +319,7 @@ function inactiveKind(name, label, description) {
         const r = await h.exec('find', [root, '-xdev', ...prune(SKIP.filter((n) => n !== name)), '-o', '-type', 'd', '-name', name, '-prune', '-print0'], { allowFail: true });
         for (const dir of r.stdout.split('\0').filter(Boolean)) {
           const project = path.posix.dirname(dir);
-          const recent = await h.exec('find', [project, '-xdev', ...prune(SKIP), '-o', '-type', 'f', '-newermt', since, '-print', '-quit'], { allowFail: true });
+          const recent = await h.exec('find', [project, '-xdev', ...prune(SKIP), '-o', '-type', 'f', '-mtime', `-${p.inactiveDays}`, '-print', '-quit'], { allowFail: true });
           if (recent.stdout.trim()) continue;
           if (live.some((d) => d === project || d.startsWith(project + '/'))) { skipped++; continue; } // a running app uses it
           items.push({ path: dir, within: root, label: path.posix.relative(root, project) || '.', note: root });
@@ -361,10 +363,11 @@ async function capped(h, max, where) {
   return { items, bytes: sum(items) };
 }
 
-// HOST_CONTROL=docker (e.g. macOS) runs only the Docker rules; off runs none.
+// HOST_CONTROL=docker runs only the Docker rules; off runs none. A few rules exist on Linux only.
 function unavailable(h, kind) {
-  if (h.mode === 'off') return 'Disk cleanup is off on this machine (HOST_CONTROL=off)';
-  if (h.mode === 'docker' && !kind.docker) return 'Needs HOST_CONTROL=on (a Linux host); this machine only allows Docker rules';
+  if (h.mode === 'off') return 'Disk cleanup is off on this machine (HOST_CONTROL=off in /etc/admin-hub/hub.env)';
+  if (h.mode === 'docker' && !kind.docker) return 'Only Docker rules run here (HOST_CONTROL=docker in /etc/admin-hub/hub.env)';
+  if (kind.linux && h.platform === 'darwin') return `Not on macOS: ${kind.linux}`;
   return null;
 }
 

@@ -49,8 +49,10 @@ the owner keeps them in a private repo (`SERVER.md` there). If such a file is av
 ## Status
 
 - Modules: backup, disk-cleanup, disk-usage, hosted-apps, media-cleanup, vault. Tests: `sudo scripts/test.sh`
-  (hubd 14, backup 4, disk-cleanup 18, disk-usage 5, hosted-apps 18, media-cleanup 28, vault 8).
+  (hubd 14, backup 4, disk-cleanup 18, disk-usage 5, hosted-apps 23, media-cleanup 28, vault 8).
 - Native install verified on Ubuntu 24.04 and Fedora 45 (systemd containers), macOS 26 arm64 (a real Mac mini) and in
   CI (ubuntu x86/arm, macOS): install, selftest, passkey sign-in through Pocket ID (OIDC flow with a one-time token),
   update, automatic rollback of a broken release (~30 s), manual rollback, backup/restore, uninstall/purge.
-- Linux-only for now: Projects tab, Disk cleanup file rules (GNU find/du/realpath).
+- Projects and Disk cleanup file rules run on both systems: GNU tools + /proc on Linux, BSD tools + ps/lsof + Node on
+  macOS (`lib/portable.js`, one copy per module, kept identical by a test). `scripts/test.sh` on Linux also runs their
+  macOS paths (`TEST_PLATFORM=darwin`). Linux-only: the system journal and apt cleanup rules.

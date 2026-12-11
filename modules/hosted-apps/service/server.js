@@ -148,8 +148,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const host = mode === 'off' ? null : createHost({ own: process.env.HUB_PROJECT ?? '', dockerOnly: mode === 'docker', dockerSocket: process.env.DOCKER_SOCKET || null });
   // The hub's own folders (never stopped or deleted from here): installed code and its data.
   const hubDir = process.env.HUB_DIR || null;
-  // Projects needs GNU tools (find -printf, du -b, realpath -e): Linux only for now.
-  const projects = mode === 'on' && hubDir && process.platform === 'linux' ? createProjects({
+  // Projects (Linux and macOS) needs full host control.
+  const projects = mode === 'on' && hubDir ? createProjects({
     run: createRunner(), docker: dockerApi, host, nginxDir: process.env.NGINX_DIR ?? '/etc/nginx',
     roots: () => settings.get().projectRoots, hubDir, protect: (process.env.HUB_PROTECT ?? '').split(':').filter(Boolean),
     archiveDir: process.env.ARCHIVE_DIR ?? '/data/archive',

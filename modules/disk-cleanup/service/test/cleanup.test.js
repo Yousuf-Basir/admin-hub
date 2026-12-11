@@ -15,8 +15,10 @@ function write(p, bytes = 8192, ageDays = 0) {
   if (ageDays) { const t = (Date.now() - ageDays * DAY) / 1000; fs.utimesSync(p, t, t); }
 }
 function age(p, days) { const t = (Date.now() - days * DAY) / 1000; fs.utimesSync(p, t, t); }
+// TEST_PLATFORM=darwin runs the macOS code paths (BSD-compatible du/find flags, Node deletes) on Linux too.
+const PLATFORM = process.env.TEST_PLATFORM || process.platform;
 function hostFor(root, extra = {}) {
-  const h = createHost();
+  const h = createHost({ platform: PLATFORM });
   return Object.assign(h, { homes: async () => [path.join(root, 'root'), path.join(root, 'home/bob')], runningExes: async () => [], runningCwds: async () => [], processArgs: async () => '' }, extra);
 }
 const rule = (kind, params = {}, id = kind) => ({ id, kind, name: KINDS[kind].label, enabled: true, params: KINDS[kind].validate({ ...KINDS[kind].defaults, ...params }) });
@@ -272,11 +274,15 @@ test('docker volumes: only unused ones; anonymous on schedule, named only when t
 test('HOST_CONTROL=docker runs only Docker rules; off runs none', async () => {
   const root = tmp();
   const h = hostFor(root, { mode: 'docker', docker: async (m, p) => (p.startsWith('/images') || p.startsWith('/containers') ? [] : { Volumes: [], BuildCache: [] }) });
-  assert.match((await preview(h, rule('npm-cache'))).error, /HOST_CONTROL=on/);
+  assert.match((await preview(h, rule('npm-cache'))).error, /Only Docker rules/);
   assert.equal((await preview(h, rule('docker-images'))).error, undefined);
   const off = hostFor(root, { mode: 'off' });
   assert.match((await preview(off, rule('docker-images'))).error, /off/);
   const r = await execute(off, rule('npm-cache'));
   assert.equal(r.removed.length, 0);
   assert.ok(r.skipped);
+  // Linux-only rules say so on macOS
+  const mac = hostFor(root, { platform: 'darwin' });
+  assert.match((await preview(mac, rule('journal'))).error, /Not on macOS/);
+  assert.equal((await preview(mac, rule('npm-cache'))).error, undefined);
 });

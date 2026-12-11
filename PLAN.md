@@ -67,8 +67,9 @@ Milestones (each tested before the next)
      systemd (Linux), launchd (macOS: /Library/LaunchDaemons + each user's LaunchAgents incl. brew services; start = bootstrap
      or kickstart, stop = bootout, restart = kickstart -k; com.apple.* and the hub's own job protected), port owners via
      ss + /proc (Linux) or lsof + ps (macOS). Own service protected: `admin-hub.service` / `com.admin-hub.hubd`.
-     Projects tab: Linux only (GNU find/du/realpath); protects install root, state and vendor folders.
-   - Disk cleanup: runs directly; on macOS only Docker rules (file rules use GNU tools).
+     Projects tab: Linux and macOS (macOS since 1.0.3: BSD du/find, ps + lsof, launchd jobs); protects install root,
+     state and vendor folders.
+   - Disk cleanup: runs directly; every rule on both systems except journal and apt (Linux only) since 1.0.3.
    - Disk usage: du on / directly; BSD du on macOS; macOS defaults (Applications, Homebrew, en0).
    - Backup: archives `HUB_STATE` data/ + secrets/ and hub.env (as etc/hub.env); restore.mjs `--state/--env/--force`,
      writes hub.env only if missing, rejects unsafe paths, refuses an existing vault; old Docker backups restore the same way.

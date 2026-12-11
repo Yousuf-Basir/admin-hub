@@ -1,15 +1,16 @@
 // Projects: code folders under the project roots, with what runs them (PM2, systemd, Docker, other
 // processes), the nginx sites in front of them, sizes and git state. Actions:
-//   stop   – stop every process (PM2 stop, systemd disable --now, docker stop, SIGTERM others); code untouched
+//   stop   – stop every process (PM2 stop, systemd disable --now / launchd unload, docker stop, SIGTERM others); code untouched
 //   clean  – stop, then delete installed dependencies and build output (node_modules, .venv, .next, …)
 //   delete – archive what exists only here, remove processes, chosen nginx sites, then the folder itself
-// Host programs run directly (as root, Linux only: GNU find/du/realpath) with argument lists, no shell with input;
-// deletes go through remove().
+// Host programs run directly as root with argument lists, no shell with input; deletes go through remove().
+// Linux and macOS (lib/portable.js covers GNU-only tools and /proc; launchd jobs on macOS).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { duSizes, isMac, processes, realpathOrNull, removeOneFilesystem } from './portable.js';
 
-const STD_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+const STD_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/homebrew/sbin:/opt/homebrew/bin';
 // Folders that installs and builds recreate. "keep only code" deletes these.
 export const DEPS = ['node_modules', '.venv', 'venv', '.next', '.nuxt', '.turbo', '.svelte-kit', '.parcel-cache', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'];
 const MARKERS = ['package.json', 'pyproject.toml', 'requirements.txt', 'compose.yaml', 'docker-compose.yml', 'go.mod', 'Cargo.toml', 'Gemfile', 'composer.json'];
@@ -19,11 +20,11 @@ const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const inside = (p, dir) => p === dir || p.startsWith(dir + '/');
 const under = (p, dir) => p.startsWith(dir + '/');
 
-export function createRunner({ extraPath = '/root/.local/bin:/root/.bun/bin' } = {}) {
+export function createRunner({ extraPath = '/root/.local/bin:/root/.bun/bin', home = isMac() ? '/var/root' : '/root' } = {}) {
   // Runs bin on the host. Returns { stdout, stderr, code }; throws only if allowFail is false and it fails.
   return function run(bin, args, { allowFail = false, input = null, timeout = 10 * 60000, out = null, pathDirs = null } = {}) {
     return new Promise((resolve, reject) => {
-      const child = spawn(bin, args, { env: { PATH: `${pathDirs ? pathDirs + ':' : ''}${STD_PATH}:${extraPath}`, HOME: '/root', LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(bin, args, { env: { PATH: `${pathDirs ? pathDirs + ':' : ''}${STD_PATH}:${extraPath}`, HOME: home, LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'pipe'] });
       const chunks = []; let stderr = '', size = 0;
       const timer = setTimeout(() => child.kill('SIGKILL'), timeout);
       if (out) child.stdout.pipe(out); else child.stdout.on('data', (d) => { size += d.length; if (size < 64 << 20) chunks.push(d); });
@@ -64,7 +65,8 @@ export function nginxSites(dir) {
   return out;
 }
 
-export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roots = () => ['/root/projects', '/projects'], hubDir = null, protect = [], archiveDir = '/data/archive', log = console, now = () => new Date() }) {
+export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roots = () => ['/root/projects', '/projects'], hubDir = null, protect = [], archiveDir = '/data/archive', log = console, now = () => new Date(), platform = process.platform }) {
+  const mac = isMac(platform);
   // The hub's own folders (installed code, data, vendor): a project inside or around them is never stopped or deleted.
   const hubDirs = [hubDir, ...protect].filter(Boolean);
   const isHub = (p) => hubDirs.some((d) => inside(d, p) || inside(p, d));
@@ -76,8 +78,9 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
     if (!rs.length) return [];
     const prune = ['(', ...DEPS.flatMap((n, i) => (i ? ['-o', '-name', n] : ['-name', n])), '-o', '-name', 'dist', '-o', '-name', 'build', ')', '-prune'];
     const marks = ['(', ...MARKERS.flatMap((n, i) => (i ? ['-o', '-name', n] : ['-name', n])), ')'];
-    const r = await run('find', [...rs, '-xdev', '-mindepth', '1', '-maxdepth', '5', '(', '-name', '.git', '-printf', '%h\\0', '-prune', ')', '-o', ...prune, '-o', '-type', 'f', ...marks, '-printf', '%h\\0'], { allowFail: true });
-    const dirs = [...new Set(r.stdout.split('\0').filter(Boolean))].filter((d) => !rs.includes(d)).sort();
+    // Prints each .git and marker file; its folder is the project (portable: no -printf).
+    const r = await run('find', [...rs, '-xdev', '-mindepth', '1', '-maxdepth', '5', '(', '-name', '.git', '-print0', '-prune', ')', '-o', ...prune, '-o', '-type', 'f', ...marks, '-print0'], { allowFail: true });
+    const dirs = [...new Set(r.stdout.split('\0').filter(Boolean).map((f) => path.posix.dirname(f)))].filter((d) => !rs.includes(d)).sort();
     // Top-most only: a folder inside another project belongs to it.
     const top = [];
     for (const d of dirs) if (!top.some((t) => under(d, t))) top.push(d);
@@ -99,29 +102,39 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
         unitDirs.set(id, { paths, fragment: /^FragmentPath=(.*)$/m.exec(block)?.[1] ?? '' });
       }
     }
+    // launchd (macOS): working folder and program of each job's plist.
+    const jobs = listed.processes.filter((p) => p.kind === 'launchd' && !p.protected && p.plist);
+    const jobDirs = new Map();
+    for (const j of jobs) {
+      const r = await run('plutil', ['-convert', 'json', '-o', '-', '--', j.plist], { allowFail: true });
+      let d = {};
+      try { d = JSON.parse(r.stdout); } catch { /* unreadable plist */ }
+      jobDirs.set(j.id, [d.WorkingDirectory, d.Program, ...(Array.isArray(d.ProgramArguments) ? d.ProgramArguments : [])].filter((x) => typeof x === 'string' && x.startsWith('/')));
+    }
     let containers = [];
     try { containers = await docker('GET', '/containers/json?all=1'); } catch { /* no Docker */ }
-    // Every process's working folder, parent and cgroup (host /proc via nsenter), for "other" processes.
-    const r = await run('sh', ['-c', 'for p in /proc/[0-9]*; do c=$(readlink "$p/cwd" 2>/dev/null) || continue; s=$(cut -d" " -f4 "$p/stat" 2>/dev/null); g=$(grep -m1 -o "[^/]*\\.\\(service\\|scope\\)$" "$p/cgroup" 2>/dev/null); n=$(cat "$p/comm" 2>/dev/null); printf "%s\\t%s\\t%s\\t%s\\t%s\\n" "${p#/proc/}" "$s" "$g" "$n" "$c"; done'], { allowFail: true });
-    const procs = r.stdout.split('\n').filter(Boolean).map((l) => { const [pid, ppid, cg, comm, ...c] = l.split('\t'); return { pid: Number(pid), ppid: Number(ppid), cgroup: cg, comm, cwd: c.join('\t') }; });
-    return { pm2, units, unitDirs, containers, procs };
+    // Every process's working folder, parent and cgroup (Linux), for "other" processes.
+    const procs = await processes(run, platform);
+    return { pm2, units, unitDirs, jobs, jobDirs, containers, procs };
   }
 
   function attach(project, info) {
     const p = project.path;
     const pm2 = info.pm2.filter((x) => x.detail && inside(x.detail, p));
     const systemd = info.units.filter((u) => (info.unitDirs.get(u.id)?.paths ?? []).some((d) => inside(d, p))).map((u) => ({ ...u, fragment: info.unitDirs.get(u.id)?.fragment }));
+    const launchd = (info.jobs ?? []).filter((j) => (info.jobDirs.get(j.id) ?? []).some((d) => inside(d, p)));
     const docker = info.containers.filter((c) => inside(c.Labels?.['com.docker.compose.project.working_dir'] ?? '', p))
       .map((c) => ({ kind: 'docker', id: c.Id, name: (c.Names?.[0] ?? c.Id).replace(/^\//, ''), state: c.State, ok: c.State === 'running' }));
     // Other processes: working folder inside the project and not started by PM2 or a systemd unit/container listed above.
-    const pm2Pids = new Set(pm2.map((x) => x.pid).filter(Boolean));
+    // (and on macOS not a launchd job of the project, or a child of one)
+    const pm2Pids = new Set([...pm2, ...launchd].map((x) => x.pid).filter(Boolean));
     const byPid = new Map(info.procs.map((x) => [x.pid, x]));
     const underPm2 = (pid) => { for (let q = pid, i = 0; q > 1 && i < 30; q = byPid.get(q)?.ppid ?? 0, i++) if (pm2Pids.has(q)) return true; return false; };
     const unitIds = new Set(systemd.map((u) => u.id));
     const others = info.procs.filter((x) => inside(x.cwd, p) && !underPm2(x.pid) && !pm2Pids.has(x.pid) && !/^docker-/.test(x.cgroup) && !unitIds.has(x.cgroup))
-      .filter((x) => !/^(bash|sh|dash|zsh|fish|sshd|tmux.*|screen|login|su|sudo|nsenter|find|du|git)$/.test(x.comm))
+      .filter((x) => !/^(-?(bash|sh|dash|zsh|fish)|sshd.*|tmux.*|screen|login|su|sudo|nsenter|find|du|git|lsof|ps)$/.test(x.comm))
       .map((x) => ({ kind: 'process', id: String(x.pid), name: `${x.comm} (pid ${x.pid})`, state: 'running', ok: true }));
-    return { pm2, systemd, docker, others };
+    return { pm2, systemd, launchd, docker, others };
   }
 
   function sitesFor(project, procs, sites, listeners) {
@@ -160,16 +173,12 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
     return r.stdout.split('\0').filter(Boolean);
   }
   async function sizes(paths) {
-    const m = new Map(paths.map((x) => [x, 0]));
-    if (!paths.length) return m;
-    const r = await run('du', ['-s', '-B1', '-x', '--null', '--', ...paths], { allowFail: true });
-    for (const rec of r.stdout.split('\0')) { const t = rec.indexOf('\t'); if (t > 0 && m.has(rec.slice(t + 1))) m.set(rec.slice(t + 1), Number(rec.slice(0, t))); }
-    return m;
+    return duSizes(run, paths, platform);
   }
 
   async function scanOne(project, info, sites, listeners) {
     const procs = attach(project, info);
-    const all = [...procs.pm2, ...procs.systemd, ...procs.docker, ...procs.others];
+    const all = [...procs.pm2, ...procs.systemd, ...procs.launchd, ...procs.docker, ...procs.others];
     const deps = await depsOf(project.path);
     // Two du runs: du counts a file once per run, so the project and its own sub-folders cannot share one.
     const s = new Map([...(await sizes([project.path])), ...(await sizes(deps))]);
@@ -208,10 +217,11 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
   async function remove(p, within) {
     if (!path.isAbsolute(p) || path.posix.normalize(p) !== p || !under(p, within) || within.split('/').length < 2 || within === '/') throw bad(`Refusing to delete ${p}`, 500);
     if (isHub(p)) throw bad(`Refusing to delete the admin hub (${p})`, 403);
-    const real = await run('realpath', ['-e', '--', p], { allowFail: true });
-    if (real.code !== 0) return false;
-    if (real.stdout.trim() !== p) throw bad(`Refusing to delete ${p}: it resolves to ${real.stdout.trim()}`, 500);
-    await run('rm', ['-rf', '--one-file-system', '--', p]);
+    const real = await realpathOrNull(p);
+    if (real === null) return false;
+    if (real !== p) throw bad(`Refusing to delete ${p}: it resolves to ${real}`, 500);
+    if (mac) removeOneFilesystem(p);
+    else await run('rm', ['-rf', '--one-file-system', '--', p]);
     return true;
   }
 
@@ -239,6 +249,13 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
       }
     }
     if (removeAll && procs.systemd.length) await step(steps, 'systemd daemon-reload', () => run('systemctl', ['daemon-reload']));
+    for (const j of procs.launchd ?? []) {
+      if (j.state !== 'stopped') await step(steps, `launchd unload ${j.name}`, () => host.act('launchd', j.id, 'stop', [j]));
+      // delete: the job's plist too, when it is the owner's (LaunchDaemons or a user's LaunchAgents)
+      if (removeAll && j.plist && /^(\/Library\/LaunchDaemons|\/Users\/[^/]+\/Library\/LaunchAgents|\/var\/root\/Library\/LaunchAgents)\/[^/]+\.plist$/.test(j.plist)) {
+        await step(steps, `remove ${j.plist}`, () => fs.promises.rm(j.plist, { force: true }));
+      }
+    }
     for (const c of procs.docker) {
       if (c.ok) await step(steps, `Docker stop ${c.name}`, () => docker('POST', `/containers/${encodeURIComponent(c.id)}/stop`));
       if (removeAll) await step(steps, `Docker remove container ${c.name} (volumes kept)`, () => docker('DELETE', `/containers/${encodeURIComponent(c.id)}`));
@@ -273,10 +290,10 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
     const skip = ['(', '-name', '.git', ...DEPS.flatMap((n) => ['-o', '-name', n]), ')', '-prune'];
     let files;
     if (g && !g.error) files = (await run('git', [...gitc, 'ls-files', '-z', '--others'], { allowFail: true })).stdout.split('\0').filter((f) => f && !f.split('/').some((s) => DEPS.includes(s)));
-    else files = (await run('find', [p, '-xdev', '-mindepth', '1', ...skip, '-o', '-type', 'f', '-printf', '%P\\0'], { allowFail: true })).stdout.split('\0').filter(Boolean);
+    else files = (await run('find', [p, '-xdev', '-mindepth', '1', ...skip, '-o', '-type', 'f', '-print0'], { allowFail: true })).stdout.split('\0').filter(Boolean).map((f) => path.posix.relative(p, f));
     if (files.length) {
-      const du = await run('du', ['-c', '-b', '--files0-from=-'], { input: files.map((f) => path.join(p, f)).join('\0') + '\0', allowFail: true });
-      const total = Number(/(\d+)\s+total\s*$/.exec(du.stdout)?.[1] ?? 0);
+      let total = 0;
+      for (const f of files) { try { total += fs.lstatSync(path.join(p, f)).size; } catch { /* gone */ } }
       if (total > ARCHIVE_LIMIT) throw bad(`Files that exist only here are ${Math.round(total / 1048576)} MB (limit ${ARCHIVE_LIMIT / 1048576} MB). Untick "Keep a copy" to delete without one, or move them first.`);
       const f = path.join(archiveDir, `${base}-local-files.tar.gz`);
       await run('tar', ['-czf', '-', '-C', p, '--null', '-T', '-'], { input: files.join('\0') + '\0', out: fs.createWriteStream(f, { mode: 0o600 }) });
@@ -307,7 +324,7 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
       steps.push({ label: 'remove nginx sites', ok: false, error: `nginx -t failed, sites restored: ${t.stderr.trim().split('\n').pop()}` });
       return;
     }
-    await step(steps, `nginx: removed ${sites.map((s) => s.name).join(', ')} and reloaded`, () => run('systemctl', ['reload', 'nginx']));
+    await step(steps, `nginx: removed ${sites.map((s) => s.name).join(', ')} and reloaded`, () => (mac ? run('nginx', ['-s', 'reload']) : run('systemctl', ['reload', 'nginx'])));
     if (deleteRoots) for (const r of new Set(sites.flatMap((s) => s.roots))) {
       if (under(r, '/var/www') && r.split('/').length >= 4) await step(steps, `deleted site files ${r}`, () => remove(r, '/var/www'));
     }

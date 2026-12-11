@@ -140,7 +140,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
         }, function (e) { setMsg({ severity: 'error', title: p.name + ': ' + e.message }); });
     }
     if (!data) return msg ? h(ui.Alert, msg) : h(ui.LoadingPlaceholder, { text: 'Finding projects…' });
-    if (!data.available) return h(ui.Alert, { severity: 'info', title: 'Projects need full host control (HOST_CONTROL=on).' });
+    if (!data.available) return h(ui.Alert, { severity: 'info', title: 'Projects are off: set HOST_CONTROL=on in /etc/admin-hub/hub.env, then sudo admin-hub restart.' });
     var needle = q.trim().toLowerCase();
     var rows = data.projects.filter(function (p) { return !needle || p.name.toLowerCase().indexOf(needle) >= 0; })
       .sort(function (a, b) { return (b.running - a.running) || b.bytes - a.bytes; });

@@ -166,8 +166,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     token,
     settings: createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json'),
     state: createState(process.env.STATE_FILE ?? '/data/state.json'),
-    // macOS: file rules need GNU tools, so only Docker rules run there.
-    host: createHost({ mode: process.platform === 'darwin' && (process.env.HOST_CONTROL ?? 'on') === 'on' ? 'docker' : (process.env.HOST_CONTROL ?? 'on'),
+    host: createHost({ mode: process.env.HOST_CONTROL ?? 'on',
       socket: process.env.DOCKER_SOCKET || findDockerSocket() }),
     auditFile: process.env.AUDIT_FILE ?? '/data/runs.jsonl',
   });
