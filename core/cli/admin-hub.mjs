@@ -158,7 +158,7 @@ const commands = {
   async rollback() {
     needRoot();
     const current = path.basename(fs.realpathSync(`${PREFIX}/current`));
-    const others = fs.readdirSync(`${PREFIX}/releases`).filter((r) => r !== current && !r.includes('.'))
+    const others = fs.readdirSync(`${PREFIX}/releases`).filter((r) => r !== current && !/\.(new|old|partial)$/.test(r))
       .sort((a, b) => fs.statSync(`${PREFIX}/releases/${b}`).mtimeMs - fs.statSync(`${PREFIX}/releases/${a}`).mtimeMs);
     if (!others.length) die('no previous release to switch to');
     fs.symlinkSync(`releases/${others[0]}`, `${PREFIX}/current.tmp`);

@@ -232,10 +232,18 @@ svc_restart() {
 
 # Healthy = hubd reports every process running for a while, and Grafana answers.
 port_of() { v=$(sed -n "s/^$1=//p" "$ENVF" | tail -1); echo "${v:-$2}"; }
+# How often the service manager has started hubd (to notice a crash loop early).
+starts() {
+  if [ $OS = linux ]; then systemctl show -p NRestarts --value $UNIT 2>/dev/null || echo 0
+  else launchctl print system/$LABEL 2>/dev/null | sed -n 's/^[[:space:]]*runs = //p' | head -1; fi
+}
 healthy() {
   gport=$(port_of GRAFANA_PORT 3040)
   deadline=$(( $(date +%s) + ${1:-240} ))
+  first=$(starts); first=${first:-0}
   while [ "$(date +%s)" -lt $deadline ]; do
+    now=$(starts); now=${now:-0}
+    if [ $((now - first)) -ge 3 ]; then warn "hubd keeps exiting (restarted $((now - first)) times)"; return 1; fi
     if curl -fsS "http://127.0.0.1:$gport/api/health" >/dev/null 2>&1 \
       && "$PREFIX/current/bin/admin-hub" check >/dev/null 2>&1; then return 0; fi
     sleep 3
@@ -254,6 +262,7 @@ if [ $START = 1 ]; then
       warn "$VERSION did not become healthy; switching back to $previous"
       ln -sfn "releases/$previous" "$PREFIX/current"
       svc_restart
+      rm -rf "$target"
       healthy 300 && die "update to $VERSION failed; $previous is running again (see: sudo admin-hub logs)"
     fi
     die "admin-hub did not become healthy (see: sudo admin-hub logs)"
