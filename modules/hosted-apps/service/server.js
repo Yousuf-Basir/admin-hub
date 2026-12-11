@@ -68,7 +68,8 @@ export function createApp({ token, settings, nginxDir = '/etc/nginx', dashboardF
         if (!procs) await refreshProcesses();
         return send(res, 200, procs ? { available: procs.available, errors: procs.errors, at: procs.at, processes: procs.processes.map(({ pid, ports, ...p }) => p) } : { available: {}, errors: {}, at: null, processes: [] });
       }
-      const m = /^\/api\/processes\/(pm2|docker|systemd)\/([^/]+)\/(start|stop|restart)$/.exec(route);
+      // launchd ids contain '/' (gui/501/label), which a proxy may hand over decoded: the id is everything up to the action.
+      const m = /^\/api\/processes\/(pm2|docker|systemd|launchd)\/(.+)\/(start|stop|restart)$/.exec(route);
       if (req.method === 'POST' && m) {
         if (!host) return send(res, 404, { error: 'Process control is off' });
         const [, kind, id, action] = m;
@@ -143,19 +144,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (token.length < 32) throw new Error('Service token is missing or too short');
   const settings = createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json');
   const mode = process.env.HOST_CONTROL ?? 'on';
-  // Process view/control needs the container's root access to the host (see compose.yaml).
-  // HOST_CONTROL: on (PM2, Docker, systemd, Projects) | docker (containers only, e.g. macOS) | off.
-  const host = mode === 'off' ? null : createHost({ own: process.env.HUB_PROJECT ?? 'admin-hub', dockerOnly: mode === 'docker' });
-  // The hub's own folder (never stopped or deleted from here): the host folder mounted at /app is <hub>/modules/hosted-apps/service.
-  let hubDir = process.env.HUB_DIR || null;
-  if (!hubDir) try {
-    const me = await dockerApi('GET', `/containers/${encodeURIComponent(process.env.HOSTNAME ?? '')}/json`);
-    const src = me.Mounts.find((m) => m.Destination === '/app')?.Source;
-    if (src) hubDir = src.replace(/\/modules\/hosted-apps\/service$/, '');
-  } catch (e) { console.error(`could not find the hub folder: ${e.message}`); }
-  const projects = mode === 'on' && hubDir ? createProjects({
-    run: createRunner({ nsenter: true }), docker: dockerApi, host, nginxDir: process.env.NGINX_DIR ?? '/etc/nginx',
-    roots: () => settings.get().projectRoots, hubDir, archiveDir: process.env.ARCHIVE_DIR ?? '/data/archive',
+  // Runs as root on the machine (hubd). HOST_CONTROL: on (PM2, Docker, systemd/launchd, Projects) | docker (containers only) | off.
+  const host = mode === 'off' ? null : createHost({ own: process.env.HUB_PROJECT ?? '', dockerOnly: mode === 'docker', dockerSocket: process.env.DOCKER_SOCKET || null });
+  // The hub's own folders (never stopped or deleted from here): installed code and its data.
+  const hubDir = process.env.HUB_DIR || null;
+  // Projects needs GNU tools (find -printf, du -b, realpath -e): Linux only for now.
+  const projects = mode === 'on' && hubDir && process.platform === 'linux' ? createProjects({
+    run: createRunner(), docker: dockerApi, host, nginxDir: process.env.NGINX_DIR ?? '/etc/nginx',
+    roots: () => settings.get().projectRoots, hubDir, protect: (process.env.HUB_PROTECT ?? '').split(':').filter(Boolean),
+    archiveDir: process.env.ARCHIVE_DIR ?? '/data/archive',
   }) : null;
   const app = createApp({
     token, settings, host, projects,

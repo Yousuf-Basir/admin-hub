@@ -17,10 +17,10 @@ async function setup(clock) {
   const settings = createSettings(path.join(dir, 'settings.json'));
   settings.save({ timezone: 'Asia/Dhaka', rules: [{ id: 'chrome', kind: 'old-files', enabled: true, params: { folder: chrome, pattern: 'scoped_dir*', olderThanDays: 2 } }, { id: 'node-modules', kind: 'node-modules', params: { roots: [path.join(dir, 'projects')] } }] });
   // Only the chrome rule may act in this test: every other kind sees an empty machine.
-  const host = Object.assign(createHost({ nsenter: false }), {
+  const host = Object.assign(createHost(), {
     homes: async () => [path.join(dir, 'root')], runningExes: async () => [], runningCwds: async () => [], processArgs: async () => '',
     docker: async (m, p) => (p.startsWith('/system/df') ? { BuildCache: [] } : []),
-    exec: ((orig) => (bin, args, o) => (['journalctl', 'apt-get', 'uv'].includes(bin) ? Promise.resolve({ stdout: '', code: 1 }) : orig(bin, args, o)))(createHost({ nsenter: false }).exec),
+    exec: ((orig) => (bin, args, o) => (['journalctl', 'apt-get', 'uv'].includes(bin) ? Promise.resolve({ stdout: '', code: 1 }) : orig(bin, args, o)))(createHost().exec),
   });
   const app = createApp({ token: TOKEN, settings, state: createState(path.join(dir, 'state.json')), host, auditFile: path.join(dir, 'runs.jsonl'), log: {}, clock });
   const server = http.createServer(app).listen(0);

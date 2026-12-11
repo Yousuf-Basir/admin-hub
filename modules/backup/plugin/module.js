@@ -128,9 +128,9 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
 
       h('div', { style: st.card },
         h('h4', { style: { marginTop: 0 } }, 'Restore on a new machine'),
-        h('p', { style: st.muted }, 'Each backup holds data/ and secrets/ (vault, passkeys, Grafana, module settings); not metrics history. Download the newest file from the Drive folder, then:'),
-        h('pre', { style: st.code }, 'git clone git@github.com:Yousuf-Basir/admin-hub.git && cd admin-hub\nsudo node modules/backup/service/restore.mjs ~/Downloads/admin-hub-backup-….ahb .\ndocker compose up -d'),
-        h('p', { style: st.small }, 'Copy your .env too (or recreate it from .env.example), then reconnect Google Drive here.'))));
+        h('p', { style: st.muted }, 'Each backup holds data/ and secrets/ (vault, passkeys, Grafana, module settings) and the hub settings (hub.env); not metrics history. Download the newest file from the Drive folder, then on the new machine:'),
+        h('pre', { style: st.code }, 'curl -fsSL https://raw.githubusercontent.com/Yousuf-Basir/admin-hub/main/install.sh | sudo bash\nsudo admin-hub restore ~/Downloads/admin-hub-backup-….ahb'),
+        h('p', { style: st.small }, 'It asks for your backup passphrase, stops the hub, restores and starts it again. Then reconnect Google Drive here.'))));
   }
 
   return { plugin: new data.AppPlugin().setRootPage(App) };

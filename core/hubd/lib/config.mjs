@@ -27,6 +27,7 @@ export const DEFAULTS = {
   HOST_CONTROL: 'on',
   HUB_TIMEZONE: '',
   NGINX_DIR: '/etc/nginx',
+  DOCKER_SOCKET: '', // default: /var/run/docker.sock, else a user's Docker Desktop / Colima socket
   MEDIA_DIR: '/srv/media-data',
   VAULT_AI_URL: '',
   VAULT_AI_MODEL: 'gpt-6-luna',
@@ -90,7 +91,7 @@ export function loadModules(home, disabled = new Set()) {
 }
 
 // Build the configuration. `env` = parsed hub.env (+ overrides); `users` lets tests avoid real accounts.
-export function loadConfig({ home, env = {}, users = resolveUser, statOwner = ownerOf, plat = platform(), root = process.getuid?.() === 0 } = {}) {
+export function loadConfig({ home, env = {}, envFile = '/etc/admin-hub/hub.env', users = resolveUser, statOwner = ownerOf, plat = platform(), root = process.getuid?.() === 0 } = {}) {
   const v = { ...DEFAULTS, ...env };
   v.GRAFANA_ROOT_URL ||= `http://localhost:${v.GRAFANA_PORT}/`;
   if (!v.GRAFANA_ROOT_URL.endsWith('/')) v.GRAFANA_ROOT_URL += '/';
@@ -101,7 +102,10 @@ export function loadConfig({ home, env = {}, users = resolveUser, statOwner = ow
   const state = path.resolve(v.HUB_STATE);
   const cfg = {
     home: path.resolve(home),
+    // /opt/admin-hub when running from /opt/admin-hub/releases/<version>, else the code folder itself
+    install: path.basename(path.dirname(path.resolve(home))) === 'releases' ? path.dirname(path.dirname(path.resolve(home))) : path.resolve(home),
     vendorDir: path.resolve(v.HUB_VENDOR),
+    envFile: path.resolve(envFile),
     state,
     data: path.join(state, 'data'),
     secrets: path.join(state, 'secrets'),
@@ -148,7 +152,7 @@ export const vendorPath = (cfg, name, ...rest) => {
   return path.join(cfg.vendorDir, `${name}-${cfg.vendor[name]}`, ...rest);
 };
 
-// Module env templates: {data} {secrets} {runtime} {state} {home} {module} {port} {url:<module>} {env:NAME}
+// Module env templates: {data} {secrets} {runtime} {state} {home} {install} {vendor} {envfile} {module} {port} {url:<module>} {env:NAME}
 export function expand(value, cfg, m) {
   return String(value).replace(/\{([a-z]+)(?::([A-Za-z0-9_-]+))?\}/g, (all, key, arg) => {
     switch (key) {
@@ -157,6 +161,9 @@ export function expand(value, cfg, m) {
       case 'runtime': return cfg.runtime;
       case 'state': return cfg.state;
       case 'home': return cfg.home;
+      case 'install': return cfg.install;
+      case 'vendor': return cfg.vendorDir;
+      case 'envfile': return cfg.envFile;
       case 'module': return m.dir;
       case 'port': return String(m.port);
       case 'url': {

@@ -61,8 +61,22 @@ Milestones (each tested before the next)
    Findings: Grafana `*__FILE` env only works in its Docker image (now `$__file{}` in grafana.ini); Grafana's signed
    built-in plugins list their `.map` files (fetch.sh removes only unsigned maps, 1.2 GB unpacked); Pocket ID opens a second
    port (ACTORS_PORT, bound to 127.0.0.1); init re-owns files in component folders (needed for the Docker move).
-2. Direct host access: Hosted apps without nsenter (Linux + macOS launchd), Disk usage, Media cleanup as media owner, Backup and
-   restore.mjs with the new layout.
+2. (done 2026-12-11, macOS parts unit-tested only until M3) Direct host access, no nsenter anywhere:
+   - Hosted apps: PM2 per account with a running daemon (`.pm2/pm2.pid` in /root, /home/*, /var/root, /Users/*; run as that
+     user, ids `user:pm_id` except root's), Docker socket found automatically (Docker Engine/Desktop, Colima; `DOCKER_SOCKET`),
+     systemd (Linux), launchd (macOS: /Library/LaunchDaemons + each user's LaunchAgents incl. brew services; start = bootstrap
+     or kickstart, stop = bootout, restart = kickstart -k; com.apple.* and the hub's own job protected), port owners via
+     ss + /proc (Linux) or lsof + ps (macOS). Own service protected: `admin-hub.service` / `com.admin-hub.hubd`.
+     Projects tab: Linux only (GNU find/du/realpath); protects install root, state and vendor folders.
+   - Disk cleanup: runs directly; on macOS only Docker rules (file rules use GNU tools).
+   - Disk usage: du on / directly; BSD du on macOS; macOS defaults (Applications, Homebrew, en0).
+   - Backup: archives `HUB_STATE` data/ + secrets/ and hub.env (as etc/hub.env); restore.mjs `--state/--env/--force`,
+     writes hub.env only if missing, rejects unsafe paths, refuses an existing vault; old Docker backups restore the same way.
+   Live on this server (test prefix, HOST_CONTROL=on): process list 14 PM2 / 23 Docker / 8 systemd; stop/start/restart of a
+   throwaway PM2 app and systemd unit through the Grafana proxy, audit lines, refusals; 21 of 24 sites mapped to their
+   process (3 static); Projects 32; Disk cleanup preview of all rules; backup of the live test state restored elsewhere
+   (3 DBs integrity ok, owners kept). Tests: hubd 13, backup 4, disk-cleanup 18, disk-usage 5, hosted-apps 18,
+   media-cleanup 28, vault 8.
 3. Installer, CLI and release workflow; install/upgrade/uninstall tested on a throwaway Linux machine and on the Mac mini.
 4. Move this server from Docker to native: backup, stop the Docker stack (kept for rollback), restore into the native layout,
    same ports so nginx is unchanged, verify every page, SSO, alerts and the 04:00 backup; remove the Docker stack after a week.

@@ -15,7 +15,7 @@ hubd finds every `modules/*/module.json`; folders starting with `_` are ignored.
     act on the whole machine). Owner of `data/<id>/` and of its token.
   - `command`: script and arguments run with the hub's Node.js in `service/` (default `["server.js"]`).
   - `env`: extra environment, with placeholders `{data}` (`data/<id>`), `{secrets}`, `{runtime}`, `{state}`,
-    `{home}` (installed code), `{module}`, `{port}`, `{url:<other-module>}`, `{env:NAME}` (a hub.env value).
+    `{home}` (installed code), `{install}` (install root), `{vendor}`, `{envfile}` (hub.env), `{module}`, `{port}`, `{url:<other-module>}`, `{env:NAME}` (a hub.env value).
     Always set: `HOST`, `PORT`, `TOKEN_FILE`, `TMPDIR` (`<state>/tmp/<id>`), `HOME`, `PATH`.
   - optional `secrets` (`[{ "file", "kind": "hex32|base64_32|password|empty", "mode" }]`, created once in
     `secrets/`, owned by the module's account), `metrics` (`{}` or `{ "path" }`: Prometheus scrapes

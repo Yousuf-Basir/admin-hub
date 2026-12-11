@@ -11,7 +11,8 @@
     "SETTINGS_FILE": "{data}/settings.json",
     "HISTORY_FILE": "{data}/history.json",
     "HUB_DIR": "{state}",
-    "GRAFANA_ROOT_URL": "{env:GRAFANA_ROOT_URL}"
+    "GRAFANA_ROOT_URL": "{env:GRAFANA_ROOT_URL}",
+    "HUB_ENV_FILE": "{envfile}"
   },
   "metrics": {}
 }

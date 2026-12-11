@@ -142,10 +142,10 @@ test('connect Google, back up, keep only the newest 2, restore the newest with t
   const newest = [...g.files.values()].find((f) => f.name === results[2].name);
   const restoreDir = tmp(); fs.writeFileSync(path.join(restoreDir, 'compose.yaml'), 'name: x\n');
   const bfile = path.join(tmp(), newest.name); fs.writeFileSync(bfile, newest.body);
-  const r = spawnSync(process.execPath, [new URL('../restore.mjs', import.meta.url).pathname, bfile, restoreDir], { env: { ...process.env, BACKUP_PASSPHRASE: PASS } });
+  const r = spawnSync(process.execPath, [new URL('../restore.mjs', import.meta.url).pathname, bfile, '--state', restoreDir, '--env', path.join(restoreDir, 'hub.env')], { env: { ...process.env, BACKUP_PASSPHRASE: PASS } });
   assert.equal(r.status, 0, String(r.stderr));
   assert.equal(fs.readFileSync(path.join(restoreDir, 'secrets/vault_key'), 'utf8'), 'synthetic-key');
-  const r2 = spawnSync(process.execPath, [new URL('../restore.mjs', import.meta.url).pathname, bfile, restoreDir], { env: { ...process.env, BACKUP_PASSPHRASE: PASS } });
+  const r2 = spawnSync(process.execPath, [new URL('../restore.mjs', import.meta.url).pathname, bfile, '--state', restoreDir, '--env', path.join(restoreDir, 'hub.env')], { env: { ...process.env, BACKUP_PASSPHRASE: PASS } });
   assert.notEqual(r2.status, 0, 'refuses to overwrite an existing vault without --force');
 
   const metrics = await call('GET', '/metrics', { tok: '' });
@@ -154,4 +154,37 @@ test('connect Google, back up, keep only the newest 2, restore the newest with t
   await call('POST', '/api/disconnect');
   assert.ok(g.calls.some((c) => c.includes('/revoke')));
   app.stop();
+});
+
+test('restore.mjs: unpacks data/ and secrets/ with owners, writes hub.env only when missing, refuses an existing vault', () => {
+  const { h, db } = hub();
+  db.close();
+  const env = path.join(tmp(), 'hub.env');
+  fs.writeFileSync(env, 'GRAFANA_PORT=3040\n');
+  const { archive } = buildArchive(h, tmp(), { envFile: env });
+  const file = path.join(tmp(), 'b.ahb');
+  fs.writeFileSync(file, encrypt(archive, PASS));
+  const state = tmp(), newEnv = path.join(tmp(), 'etc/hub.env');
+  const run = (...extra) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../restore.mjs'), file, '--state', state, '--env', newEnv, ...extra],
+    { env: { ...process.env, BACKUP_PASSPHRASE: PASS }, encoding: 'utf8' });
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  const vault = new DatabaseSync(path.join(state, 'data/vault/vault.sqlite'));
+  assert.equal(vault.prepare('SELECT v FROM t').get().v, 'kept-in-wal');
+  vault.close();
+  assert.equal(fs.statSync(path.join(state, 'data/media-cleanup/settings.json')).uid, 1000);
+  assert.equal(fs.readFileSync(path.join(state, 'secrets/vault_key'), 'utf8'), 'synthetic-key');
+  assert.ok(!fs.existsSync(path.join(state, 'etc')));
+  assert.equal(fs.readFileSync(newEnv, 'utf8'), 'GRAFANA_PORT=3040\n');
+  assert.match(run().stderr, /already has a vault/);
+  fs.writeFileSync(newEnv, 'GRAFANA_PORT=4000\n');
+  const again = run('--force');
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /Kept this machine/);
+  assert.equal(fs.readFileSync(newEnv, 'utf8'), 'GRAFANA_PORT=4000\n');
+  const wrong = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../restore.mjs'), file, '--state', tmp(), '--env', path.join(tmp(), 'hub.env')], { env: { ...process.env, BACKUP_PASSPHRASE: 'nope' }, encoding: 'utf8' });
+  assert.notEqual(wrong.status, 0);
+  assert.match(wrong.stderr, /Wrong passphrase/);
+  const old = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../restore.mjs'), file, tmp()], { encoding: 'utf8' });
+  assert.equal(old.status, 2); // a target folder as 2nd argument (old usage) is refused, not ignored
 });

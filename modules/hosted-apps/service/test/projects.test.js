@@ -33,7 +33,7 @@ function setup({ nginxTestFails = false } = {}) {
   fs.symlinkSync(path.join(nginx, 'sites-available/other.conf'), path.join(nginx, 'sites-enabled/other.conf'));
 
   const calls = [];
-  const real = createRunner({ nsenter: false });
+  const real = createRunner();
   const run = (bin, args, o = {}) => {
     if (['systemctl', 'nginx', 'kill'].includes(bin)) { calls.push(`${bin} ${args.join(' ')}`); return Promise.resolve({ stdout: '', stderr: nginxTestFails ? 'nginx: bad config' : '', code: bin === 'nginx' && nginxTestFails ? 1 : 0 }); }
     if (bin === 'sh' && args[1]?.startsWith('for p in /proc')) return Promise.resolve({ stdout: '', stderr: '', code: 0 }); // no other processes

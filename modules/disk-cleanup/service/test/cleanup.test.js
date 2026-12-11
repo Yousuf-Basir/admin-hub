@@ -16,7 +16,7 @@ function write(p, bytes = 8192, ageDays = 0) {
 }
 function age(p, days) { const t = (Date.now() - days * DAY) / 1000; fs.utimesSync(p, t, t); }
 function hostFor(root, extra = {}) {
-  const h = createHost({ nsenter: false });
+  const h = createHost();
   return Object.assign(h, { homes: async () => [path.join(root, 'root'), path.join(root, 'home/bob')], runningExes: async () => [], runningCwds: async () => [], processArgs: async () => '' }, extra);
 }
 const rule = (kind, params = {}, id = kind) => ({ id, kind, name: KINDS[kind].label, enabled: true, params: KINDS[kind].validate({ ...KINDS[kind].defaults, ...params }) });

@@ -12,7 +12,7 @@ import { authUrl, exchangeCode, createDrive, revoke } from './lib/drive.js';
 const PAGE = 'a/yousufbasir-backup-app';
 const PROXY = 'api/plugin-proxy/yousufbasir-backup-app/api';
 
-export function createApp({ token, settings, hubDir, rootUrl, historyFile, tmpDir = os.tmpdir(), fetchImpl = fetch, log = console, now = Date.now }) {
+export function createApp({ token, settings, hubDir, envFile = null, rootUrl, historyFile, tmpDir = os.tmpdir(), fetchImpl = fetch, log = console, now = Date.now }) {
   const expected = Buffer.from(token);
   const redirectUri = `${rootUrl.replace(/\/+$/, '')}/${PROXY}/oauth/callback`;
   const pending = new Map(); // OAuth state -> { verifier, user, expires }
@@ -38,7 +38,7 @@ export function createApp({ token, settings, hubDir, rootUrl, historyFile, tmpDi
         const s = settings.get();
         if (!s.passphrase) throw new Error('Set a backup passphrase first');
         const d = drive();
-        const { archive, summary } = buildArchive(hubDir, tmpDir);
+        const { archive, summary } = buildArchive(hubDir, tmpDir, { envFile });
         const blob = encrypt(archive, s.passphrase);
         const name = `admin-hub-backup-${new Date(started).toISOString().replace(/[:]/g, '-').replace(/\.\d+Z$/, 'Z')}.ahb`;
         const folderId = await d.folder(s.folderName, s.google.folderId);
@@ -177,7 +177,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     token,
     settings: createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json'),
     historyFile: process.env.HISTORY_FILE ?? '/data/history.json',
-    hubDir: process.env.HUB_DIR ?? '/hub',
+    hubDir: process.env.HUB_DIR ?? '/var/lib/admin-hub',
+    envFile: process.env.HUB_ENV_FILE || null,
     rootUrl: process.env.GRAFANA_ROOT_URL ?? 'http://localhost:3040/',
     tmpDir: process.env.TMPDIR ?? '/tmp',
   });

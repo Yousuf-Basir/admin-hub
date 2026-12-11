@@ -11,9 +11,9 @@
     "SETTINGS_FILE": "{data}/settings.json",
     "STATE_FILE": "{data}/state.json",
     "AUDIT_FILE": "{data}/runs.jsonl",
-    "HOST_EXEC": "local",
     "HOST_CONTROL": "{env:HOST_CONTROL}",
-    "HUB_TIMEZONE": "{env:HUB_TIMEZONE}"
+    "HUB_TIMEZONE": "{env:HUB_TIMEZONE}",
+    "DOCKER_SOCKET": "{env:DOCKER_SOCKET}"
   },
   "metrics": {}
 }

@@ -1,5 +1,5 @@
 // Hosted apps — Grafana app page (no build step). Sites: found in nginx, current status and the
-// process behind each; rename, hide or add sites. Processes: PM2, Docker, systemd with start/stop/restart.
+// process behind each; rename, hide or add sites. Processes: PM2, Docker, systemd (Linux) or launchd (macOS) with start/stop/restart.
 define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], function (React, data, ui, runtime, rxjs) {
   'use strict';
   var h = React.createElement;
@@ -34,7 +34,7 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     };
   }
 
-  var KIND = { pm2: 'PM2', docker: 'Docker', systemd: 'systemd', process: 'process' };
+  var KIND = { pm2: 'PM2', docker: 'Docker', systemd: 'systemd', launchd: 'launchd', process: 'process' };
   function mib(b) { return b == null ? null : Math.round(b / 1048576) + ' MiB'; }
   function ago(ms) { var m = Math.floor((Date.now() - ms) / 60000); return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' days'; }
 
@@ -56,20 +56,20 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     }
     if (!list) return msg ? h(ui.Alert, msg) : h(ui.LoadingPlaceholder, { text: 'Loading processes…' });
     var needle = q.trim().toLowerCase();
-    var kinds = ['pm2', 'docker', 'systemd'].filter(function (k) { return list.available[k]; });
+    var kinds = ['pm2', 'docker', 'systemd', 'launchd'].filter(function (k) { return list.available[k]; });
     return h('div', null,
       msg ? h(ui.Alert, { severity: msg.severity, title: msg.title, onRemove: function () { setMsg(null); } }, msg.text) : null,
       h('div', { style: st.bar },
         h('div', { style: { flex: '1 1 240px' } }, h(ui.Input, { prefix: h(ui.Icon, { name: 'search' }), placeholder: 'Filter by name', value: q, onChange: function (e) { setQ(e.currentTarget.value); } })),
         h('span', { style: st.muted }, list.at ? 'updated ' + new Date(list.at).toLocaleTimeString() : ''),
         h(ui.Button, { icon: 'sync', variant: 'secondary', onClick: function () { load(true); } }, 'Refresh')),
-      kinds.length ? null : h(ui.Alert, { severity: 'info', title: 'No PM2, Docker or systemd found on this machine (or HOST_CONTROL=off).' }),
+      kinds.length ? null : h(ui.Alert, { severity: 'info', title: 'No PM2, Docker, systemd or launchd found on this machine (or HOST_CONTROL=off).' }),
       kinds.map(function (k) {
         var rows = list.processes.filter(function (p) { return p.kind === k && (!needle || p.name.toLowerCase().indexOf(needle) >= 0); })
           .sort(function (a, b) { return (b.failed - a.failed) || (a.ok - b.ok) || a.name.localeCompare(b.name); });
         var running = list.processes.filter(function (p) { return p.kind === k && p.ok; }).length, total = list.processes.filter(function (p) { return p.kind === k; }).length;
         return h('div', { key: k, style: Object.assign({}, st.card, { marginBottom: 16 }) },
-          h('h4', { style: { margin: '8px 0' } }, KIND[k] + ' ', h('span', { style: st.muted }, running + ' of ' + total + ' running' + (k === 'systemd' ? ' · services you added, and failed ones' : ''))),
+          h('h4', { style: { margin: '8px 0' } }, KIND[k] + ' ', h('span', { style: st.muted }, running + ' of ' + total + ' running' + (k === 'systemd' ? ' · services you added, and failed ones' : k === 'launchd' ? ' · LaunchDaemons and your LaunchAgents (incl. brew services)' : ''))),
           list.errors[k] ? h(ui.Alert, { severity: 'error', title: KIND[k] + ': ' + list.errors[k] }) : null,
           rows.map(function (p) {
             var colour = p.failed ? theme.colors.error.main : p.ok ? theme.colors.success.main : theme.colors.text.disabled;

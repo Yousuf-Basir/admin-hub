@@ -20,7 +20,7 @@ const home = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const log = (text) => process.stdout.write(`${'hubd'.padEnd(14)} | ${text}\n`);
 
 const env = fs.existsSync(envFile) ? parseEnv(fs.readFileSync(envFile, 'utf8')) : {};
-const cfg = loadConfig({ home, env });
+const cfg = loadConfig({ home, env, envFile });
 const specs = components(cfg);
 
 if (args.includes('--check')) {

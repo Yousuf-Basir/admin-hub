@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import { KINDS, preview, execute } from './lib/rules.js';
 import { createSettings, createState, dueSlot, nextRun } from './lib/settings.js';
-import { createHost } from './lib/host.js';
+import { createHost, findDockerSocket } from './lib/host.js';
 
 export function createApp({ token, settings, state, host, auditFile = null, log = console, clock = () => new Date() }) {
   const expected = Buffer.from(token);
@@ -166,7 +166,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     token,
     settings: createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json'),
     state: createState(process.env.STATE_FILE ?? '/data/state.json'),
-    host: createHost({ nsenter: process.env.HOST_EXEC !== 'local', mode: process.env.HOST_CONTROL ?? 'on' }),
+    // macOS: file rules need GNU tools, so only Docker rules run there.
+    host: createHost({ mode: process.platform === 'darwin' && (process.env.HOST_CONTROL ?? 'on') === 'on' ? 'docker' : (process.env.HOST_CONTROL ?? 'on'),
+      socket: process.env.DOCKER_SOCKET || findDockerSocket() }),
     auditFile: process.env.AUDIT_FILE ?? '/data/runs.jsonl',
   });
   const host = process.env.HOST ?? '127.0.0.1', port = Number(process.env.PORT ?? 3047);

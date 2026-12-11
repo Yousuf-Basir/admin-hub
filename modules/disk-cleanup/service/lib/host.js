@@ -1,7 +1,9 @@
-// Host access for Disk cleanup: fixed programs run on the host through nsenter (container has
-// pid: host + privileged), never through a shell with user input; Docker through its API socket.
+// Host access for Disk cleanup: fixed programs run directly as root (started by hubd), never through a shell with
+// user input; Docker through its API socket. File rules use GNU tools (Linux); on macOS only Docker rules run.
 // Every delete goes through remove(), which only accepts a path strictly inside the folder a rule owns.
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 
@@ -27,11 +29,18 @@ export function checkFolder(p) {
   return null;
 }
 
-export function createHost({ nsenter = true, socket = '/var/run/docker.sock', extraPath = '/root/.local/bin', mode = 'on' } = {}) {
+// Docker Engine / Docker Desktop's /var/run/docker.sock, else a user's Docker Desktop or Colima socket (macOS).
+export function findDockerSocket(bases = ['/home', '/Users']) {
+  const isSocket = (p) => { try { return fs.statSync(p).isSocket(); } catch { return false; } };
+  const homes = bases.flatMap((b) => { try { return fs.readdirSync(b).map((n) => path.join(b, n)); } catch { return []; } });
+  return ['/var/run/docker.sock', ...homes.flatMap((h) => [`${h}/.docker/run/docker.sock`, `${h}/.colima/default/docker.sock`])].find(isSocket) ?? '/var/run/docker.sock';
+}
+
+export function createHost({ socket = '/var/run/docker.sock', extraPath = '/root/.local/bin', mode = 'on' } = {}) {
+  const home = os.userInfo().homedir;
   function exec(bin, args, { timeout = 15 * 60000, allowFail = false } = {}) {
-    const [cmd, argv] = nsenter ? ['nsenter', ['-t', '1', '-m', '-u', '-i', '-n', '-p', '--', bin, ...args]] : [bin, args];
     return new Promise((resolve, reject) => {
-      execFile(cmd, argv, { env: { PATH: `${STD_PATH}:${extraPath}`, HOME: '/root', LANG: 'C.UTF-8' }, timeout, maxBuffer: 64 << 20 },
+      execFile(bin, args, { env: { PATH: `${STD_PATH}:${extraPath}`, HOME: home, LANG: 'C.UTF-8' }, timeout, maxBuffer: 64 << 20 },
         (err, stdout, stderr) => {
           if (err && !allowFail) return reject(Object.assign(new Error((stderr || err.message).trim().split('\n').pop() || `${bin} failed`), { status: 502 }));
           resolve({ stdout, stderr, code: err ? (typeof err.code === 'number' ? err.code : 1) : 0 });

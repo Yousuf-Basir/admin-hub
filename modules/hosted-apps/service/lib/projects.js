@@ -3,7 +3,8 @@
 //   stop   – stop every process (PM2 stop, systemd disable --now, docker stop, SIGTERM others); code untouched
 //   clean  – stop, then delete installed dependencies and build output (node_modules, .venv, .next, …)
 //   delete – archive what exists only here, remove processes, chosen nginx sites, then the folder itself
-// Host programs run through nsenter with argument lists (no shell with input); deletes go through remove().
+// Host programs run directly (as root, Linux only: GNU find/du/realpath) with argument lists, no shell with input;
+// deletes go through remove().
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -18,12 +19,11 @@ const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const inside = (p, dir) => p === dir || p.startsWith(dir + '/');
 const under = (p, dir) => p.startsWith(dir + '/');
 
-export function createRunner({ nsenter = true, extraPath = '/root/.local/bin:/root/.bun/bin' } = {}) {
+export function createRunner({ extraPath = '/root/.local/bin:/root/.bun/bin' } = {}) {
   // Runs bin on the host. Returns { stdout, stderr, code }; throws only if allowFail is false and it fails.
   return function run(bin, args, { allowFail = false, input = null, timeout = 10 * 60000, out = null, pathDirs = null } = {}) {
-    const [cmd, argv] = nsenter ? ['nsenter', ['-t', '1', '-m', '-u', '-i', '-n', '-p', '--', bin, ...args]] : [bin, args];
     return new Promise((resolve, reject) => {
-      const child = spawn(cmd, argv, { env: { PATH: `${pathDirs ? pathDirs + ':' : ''}${STD_PATH}:${extraPath}`, HOME: '/root', LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(bin, args, { env: { PATH: `${pathDirs ? pathDirs + ':' : ''}${STD_PATH}:${extraPath}`, HOME: '/root', LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'pipe'] });
       const chunks = []; let stderr = '', size = 0;
       const timer = setTimeout(() => child.kill('SIGKILL'), timeout);
       if (out) child.stdout.pipe(out); else child.stdout.on('data', (d) => { size += d.length; if (size < 64 << 20) chunks.push(d); });
@@ -64,7 +64,10 @@ export function nginxSites(dir) {
   return out;
 }
 
-export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roots = () => ['/root/projects', '/projects'], hubDir = null, archiveDir = '/data/archive', log = console, now = () => new Date() }) {
+export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roots = () => ['/root/projects', '/projects'], hubDir = null, protect = [], archiveDir = '/data/archive', log = console, now = () => new Date() }) {
+  // The hub's own folders (installed code, data, vendor): a project inside or around them is never stopped or deleted.
+  const hubDirs = [hubDir, ...protect].filter(Boolean);
+  const isHub = (p) => hubDirs.some((d) => inside(d, p) || inside(p, d));
   let cache = { at: null, projects: [], scanning: null, error: null };
 
   async function findProjects() {
@@ -171,7 +174,7 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
     // Two du runs: du counts a file once per run, so the project and its own sub-folders cannot share one.
     const s = new Map([...(await sizes([project.path])), ...(await sizes(deps))]);
     const depBytes = deps.reduce((a, d) => a + s.get(d), 0);
-    const hub = hubDir && (inside(hubDir, project.path) || inside(project.path, hubDir));
+    const hub = isHub(project.path);
     return {
       id: project.path, path: project.path, root: project.root, name: path.relative(project.root, project.path),
       bytes: s.get(project.path), depBytes, deps: deps.map((d) => ({ path: d, rel: path.relative(project.path, d), bytes: s.get(d) })),
@@ -204,7 +207,7 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
   // Deletes p only if it is strictly inside `within`, not a symlink to elsewhere, and on one filesystem.
   async function remove(p, within) {
     if (!path.isAbsolute(p) || path.posix.normalize(p) !== p || !under(p, within) || within.split('/').length < 2 || within === '/') throw bad(`Refusing to delete ${p}`, 500);
-    if (hubDir && (inside(hubDir, p) || inside(p, hubDir))) throw bad(`Refusing to delete the admin hub (${p})`, 403);
+    if (isHub(p)) throw bad(`Refusing to delete the admin hub (${p})`, 403);
     const real = await run('realpath', ['-e', '--', p], { allowFail: true });
     if (real.code !== 0) return false;
     if (real.stdout.trim() !== p) throw bad(`Refusing to delete ${p}: it resolves to ${real.stdout.trim()}`, 500);
@@ -316,7 +319,7 @@ export function createProjects({ run, docker, host, nginxDir = '/etc/nginx', roo
     // Quick checks first, so a refusal comes back at once.
     const root = roots().find((r) => under(id, r));
     if (!root || path.posix.normalize(id) !== id) throw bad('No such project (refresh the page)', 404);
-    if (hubDir && (inside(hubDir, id) || inside(id, hubDir))) throw bad('The admin hub cannot be stopped or deleted from its own page', 403);
+    if (isHub(id)) throw bad('The admin hub cannot be stopped or deleted from its own page', 403);
     if (action === 'delete' && opts.confirm !== path.relative(root, id)) throw bad(`Type the project name (${path.relative(root, id)}) to confirm`);
     const { project, procs, info } = await current(id);
     if (info.protected) throw bad('The admin hub cannot be stopped or deleted from its own page', 403);

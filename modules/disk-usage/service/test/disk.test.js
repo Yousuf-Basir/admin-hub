@@ -84,3 +84,14 @@ test('API: token required for settings, saving rewrites the dashboard and rescan
   assert.equal((await call('PUT', '/api/settings', { body: { categories: [{ name: 'A', color: 'red', paths: ['/a'] }] } })).status, 400);
   app.stop();
 });
+
+test('scan reads BSD du output (macOS: KiB, one line per folder)', async () => {
+  const root = tmp();
+  for (const d of ['Applications', 'opt/homebrew']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  const du = path.join(root, 'fake-du');
+  // Prints "<KiB>\t<path>" per folder argument, like `du -x -s -k` on macOS.
+  fs.writeFileSync(du, '#!/bin/sh\nfor a in "$@"; do case "$a" in -*) ;; *) printf "2048\\t%s\\n" "$a" ;; esac; done\n', { mode: 0o755 });
+  const s = cats([{ name: 'Applications', color: '#3b82f6', paths: ['/Applications'] }, { name: 'Homebrew', color: '#a855f7', paths: ['/opt/homebrew'] }]);
+  const r = await scan(s, { hostRoot: root, du, platform: 'darwin' });
+  assert.deepEqual(r.sizes, { Applications: 2048 * 1024, Homebrew: 2048 * 1024 });
+});

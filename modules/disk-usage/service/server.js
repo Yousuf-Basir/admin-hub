@@ -92,7 +92,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     token,
     settings: createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json'),
     base,
-    hostRoot: process.env.HOST_ROOT ?? '/host',
+    hostRoot: process.env.HOST_ROOT ?? '/',
     dashboardFile: process.env.DASHBOARD_FILE ?? '/dashboards/system-storage.json',
   });
   const server = http.createServer(app);

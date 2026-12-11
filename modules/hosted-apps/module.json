@@ -14,7 +14,9 @@
     "AUDIT_FILE": "{data}/actions.jsonl",
     "ARCHIVE_DIR": "{data}/archive",
     "HOST_CONTROL": "{env:HOST_CONTROL}",
-    "HUB_DIR": "{home}"
+    "HUB_DIR": "{install}",
+    "HUB_PROTECT": "{state}:{vendor}",
+    "DOCKER_SOCKET": "{env:DOCKER_SOCKET}"
   },
   "dashboardsWritable": true,
   "metrics": {}

@@ -4,14 +4,16 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
+const MAC = process.platform === 'darwin';
+// Fresh-install settings (changed on the Settings tab).
 export const DEFAULTS = {
-  categories: [
-    { name: 'Docker data', color: '#3b82f6', paths: ['/var/lib/docker', '/var/lib/containerd'] },
-  ],
+  categories: MAC
+    ? [{ name: 'Applications', color: '#3b82f6', paths: ['/Applications'] }, { name: 'Homebrew', color: '#a855f7', paths: ['/opt/homebrew'] }]
+    : [{ name: 'Docker data', color: '#3b82f6', paths: ['/var/lib/docker', '/var/lib/containerd'] }],
   otherColor: '#eab308',
   freeColor: '#ffffff',
   scanMinutes: 30,
-  network: { interface: 'eth0', speedMbps: 1000 },
+  network: { interface: MAC ? 'en0' : 'eth0', speedMbps: 1000 },
 };
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
@@ -69,8 +71,10 @@ export function createSettings(file) {
 }
 
 // One `du` over every folder (inside hostRoot), so files hardlinked between
-// folders count once. -x keeps it on each folder's own filesystem.
-export function scan(settings, { hostRoot = '/host', du = 'du' } = {}) {
+// folders count once. -x keeps it on each folder's own filesystem. GNU du (Linux) reports bytes and NUL-separated
+// records; BSD du (macOS) reports KiB, one line each.
+export function scan(settings, { hostRoot = '/', du = 'du', platform = process.platform } = {}) {
+  const gnu = platform !== 'darwin';
   const byPath = new Map();
   const missing = [];
   for (const c of settings.categories) for (const p of c.paths) {
@@ -79,18 +83,18 @@ export function scan(settings, { hostRoot = '/host', du = 'du' } = {}) {
   const started = Date.now();
   if (!byPath.size) return Promise.resolve({ sizes: Object.fromEntries(settings.categories.map((c) => [c.name, 0])), missing, at: started, durationMs: 0 });
   return new Promise((resolve, reject) => {
-    const child = spawn('nice', ['-n', '19', du, '-x', '-B1', '-s', '--null', ...byPath.keys()], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('nice', ['-n', '19', du, '-x', '-s', ...(gnu ? ['-B1', '--null'] : ['-k']), ...byPath.keys()], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('error', reject);
     child.on('close', (code) => {
       const sizes = Object.fromEntries(settings.categories.map((c) => [c.name, 0]));
-      for (const rec of out.split('\0')) {
+      for (const rec of out.split(gnu ? '\0' : '\n')) {
         const tab = rec.indexOf('\t');
         if (tab < 0) continue;
         const name = byPath.get(rec.slice(tab + 1));
-        if (name !== undefined) sizes[name] += Number(rec.slice(0, tab));
+        if (name !== undefined) sizes[name] += Number(rec.slice(0, tab)) * (gnu ? 1 : 1024);
       }
       // du exits 1 when some files vanish or cannot be read mid-scan; keep the totals but report it.
       if (code !== 0 && !out) return reject(new Error(`du failed: ${err.trim().split('\n').at(-1) ?? code}`));

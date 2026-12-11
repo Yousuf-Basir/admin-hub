@@ -27,7 +27,7 @@ export function decrypt(blob, passphrase) {
   try { return Buffer.concat([d.update(blob.subarray(48)), d.final()]); } catch { throw new Error('Wrong passphrase or damaged file'); }
 }
 
-// Plain chunked copy: Node's built-in file copy is refused (EPERM) in the capability-limited container.
+// Plain chunked copy into a new 0600 file (never follows the destination's old permissions).
 function copy(src, dest) {
   const i = fs.openSync(src, 'r'), o = fs.openSync(dest, 'w', 0o600);
   try {
@@ -59,8 +59,9 @@ function snapshotSqlite(src, dest) {
   throw new Error(`Could not take a consistent copy of ${src}`);
 }
 
-// Stage hubDir/{data,secrets} (minus SKIP) into a temp folder and return a .tar.gz buffer plus a summary.
-export function buildArchive(hubDir, tmpDir) {
+// Stage hubDir/{data,secrets} (minus SKIP) and the hub settings file (as etc/hub.env) into a temp folder and return
+// a .tar.gz buffer plus a summary.
+export function buildArchive(hubDir, tmpDir, { envFile = null } = {}) {
   const stage = fs.mkdtempSync(path.join(tmpDir, 'stage-'));
   const summary = { files: 0, databases: 0, bytes: 0 };
   try {
@@ -76,7 +77,7 @@ export function buildArchive(hubDir, tmpDir) {
           walk(path.posix.join(rel, name));
         }
         fs.chmodSync(out, st.mode & 0o777);
-        fs.chownSync(out, st.uid, st.gid); // keep owners (Grafana 472, Pocket ID 65532, media 1000) so a restore needs no fixing
+        fs.chownSync(out, st.uid, st.gid); // keep owners; hubd's init re-owns anything that differs on another machine
       } else if (st.isFile()) {
         if (isSqlite(abs)) { snapshotSqlite(abs, out); summary.databases++; } else copy(abs, out);
         fs.chmodSync(out, st.mode & 0o777);
@@ -86,6 +87,12 @@ export function buildArchive(hubDir, tmpDir) {
       }
     };
     for (const top of ['data', 'secrets']) if (fs.existsSync(path.join(hubDir, top))) walk(top);
+    if (envFile && fs.existsSync(envFile)) {
+      fs.mkdirSync(path.join(stage, 'etc'), { mode: 0o755 });
+      copy(envFile, path.join(stage, 'etc/hub.env'));
+      fs.chmodSync(path.join(stage, 'etc/hub.env'), 0o644);
+      summary.files++;
+    }
     const tar = spawnSync('tar', ['-czf', '-', '--numeric-owner', '-C', stage, '.'], { maxBuffer: 2 * 1024 ** 3 });
     if (tar.status !== 0) throw new Error(`tar failed: ${String(tar.stderr).trim()}`);
     return { archive: tar.stdout, summary };
