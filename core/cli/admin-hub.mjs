@@ -241,6 +241,17 @@ const commands = {
       const u = found ?? await api('POST', '/users', { username: user, email: email ?? undefined, firstName: user, displayName: user, isAdmin: true, userGroupIds: [group.id] });
       if (found) await api('PUT', `/users/${u.id}/user-groups`, { userGroupIds: [...new Set([...(await api('GET', `/users/${u.id}/groups`)).map((g) => g.id), group.id])] });
       console.log(`${found ? 'updated' : 'created'} Pocket ID admin ${user} (group grafana-admins)`);
+      // A Grafana user with the same login (e.g. the local "admin") would make passkey sign-in fail with
+      // "user already exists": link the Pocket ID account to it instead.
+      const g = components(cfg).find((c) => c.name === 'grafana');
+      const db = path.join(cfg.data, 'grafana', 'grafana.db');
+      if (fs.existsSync(db)) {
+        const r = quiet(process.execPath, ['--no-warnings', path.join(import.meta.dirname, 'link-grafana.mjs'), db, user, u.id], { uid: g.user.uid, gid: g.user.gid });
+        const how = r.stdout?.trim();
+        if (r.status !== 0) console.log(`could not link to the Grafana user ${user}: ${(r.stderr || '').trim().split('\n').pop()}`);
+        else if (how === 'new' || how === 'linked') console.log(`passkey sign-in as ${user} opens the existing Grafana user ${user}`);
+        else if (how === 'other') console.log(`note: this Pocket ID account is already linked to another Grafana user`);
+      }
     }
     setEnv('SSO_ENABLED', 'true');
     console.log('passkey sign-in on; restarting Grafana');

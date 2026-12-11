@@ -47,7 +47,8 @@ sudo admin-hub sso --user yourname --email you@example.com
 
 `sso` creates the Pocket ID client for Grafana (PKCE, no consent screen, only the group `grafana-admins`), the group,
 the client secret and, with `--user`, an admin in that group; it turns sign-in on and prints a one-time link to
-register a passkey. Run it again after changing `--url` (it updates the callback address). New device:
+register a passkey. If a Grafana user with the same name exists (e.g. `--user admin`), passkey sign-in opens that user.
+Run it again after changing `--url` (it updates the callback address). New device:
 `sudo admin-hub passkey-link yourname`. The `admin` password keeps working on the machine itself; with
 `--passkey-only` the nginx config refuses password sign-in from the internet.
 
