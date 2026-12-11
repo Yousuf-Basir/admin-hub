@@ -93,3 +93,17 @@ test('every module.json follows the contract', () => {
     for (const r of plugin.routes ?? []) assert.equal(r.url, '{{ .JsonData.serviceUrl }}/api', `${id} route`);
   }
 });
+
+test('init switches off bundled Grafana data sources except Prometheus (and GRAFANA_KEEP_PLUGINS)', () => {
+  const state = tmp(), vendor = tmp();
+  const cfg = loadConfig({ home: repo, env: { HUB_STATE: state, HUB_VENDOR: vendor, GRAFANA_KEEP_PLUGINS: 'loki' }, users, root: false });
+  for (const id of ['prometheus', 'loki', 'mysql', 'elasticsearch']) {
+    const d = path.join(vendor, `grafana-${cfg.vendor.grafana}`, 'data/plugins-bundled', id);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'plugin.json'), JSON.stringify({ id, type: 'datasource' }));
+  }
+  init(cfg, { log: () => {} });
+  const ini = fs.readFileSync(path.join(state, 'data/runtime/grafana/grafana.ini'), 'utf8');
+  assert.match(ini, /^disable_plugins = elasticsearch,mysql$/m);
+  fs.rmSync(state, { recursive: true }); fs.rmSync(vendor, { recursive: true });
+});

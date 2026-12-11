@@ -23,6 +23,7 @@ export const DEFAULTS = {
   GRAFANA_DOMAIN: '',
   GRAFANA_COOKIE_SECURE: 'false',
   GRAFANA_LOG_LEVEL: 'warn',
+  GRAFANA_KEEP_PLUGINS: '', // bundled Grafana data sources to keep running besides Prometheus
   POCKET_ID_URL: '', // default http://localhost:<POCKET_ID_PORT>
   DISABLED_MODULES: '',
   HOST_CONTROL: 'on',
