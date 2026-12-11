@@ -22,6 +22,7 @@ export const DEFAULTS = {
   GRAFANA_ROOT_URL: '', // default http://localhost:<GRAFANA_PORT>/
   GRAFANA_DOMAIN: '',
   GRAFANA_COOKIE_SECURE: 'false',
+  GRAFANA_LOG_LEVEL: 'warn',
   POCKET_ID_URL: '', // default http://localhost:<POCKET_ID_PORT>
   DISABLED_MODULES: '',
   HOST_CONTROL: 'on',
@@ -211,6 +212,7 @@ export function components(cfg) {
       ACTORS_HOST: '127.0.0.1', ACTORS_PORT: String(ports.pocketIdInternal),
       TRUST_PROXY: 'true', // only the local reverse proxy reaches the loopback port
       ENCRYPTION_KEY_FILE: `${cfg.secrets}/pocket_id_encryption_key`,
+      STATIC_API_KEY_FILE: `${cfg.secrets}/pocket_id_api_key`, // used by `admin-hub sso` on loopback
       ALLOW_INSECURE_CALLBACK_URLS: 'false', ANALYTICS_DISABLED: 'true', VERSION_CHECK_DISABLED: 'true',
     },
   });
@@ -224,6 +226,8 @@ export function components(cfg) {
       ...baseEnv(cfg, users.hub, path.join(cfg.data, 'grafana')),
       GF_PATHS_DATA: path.join(cfg.data, 'grafana'),
       GF_PATHS_LOGS: path.join(cfg.data, 'grafana', 'log'),
+      GF_LOG_MODE: 'console', // hubd forwards it to journald / the launchd log
+      GF_LOG_LEVEL: v.GRAFANA_LOG_LEVEL,
       GF_PATHS_PLUGINS: path.join(cfg.home, 'modules'),
       GF_PATHS_PROVISIONING: path.join(cfg.runtime, 'grafana', 'provisioning'),
       GF_SERVER_HTTP_ADDR: '127.0.0.1',

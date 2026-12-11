@@ -4,7 +4,10 @@
   "plugin": "yousufbasir-example-app",
   "port": 3050,
   "runAs": "hub",
-  "command": ["server.js"],
+  "command": [
+    "server.js"
+  ],
+  "check": "/api/health",
   "env": {
     "SETTINGS_FILE": "{data}/settings.json"
   }

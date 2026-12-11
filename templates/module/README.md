@@ -14,6 +14,7 @@ hubd finds every `modules/*/module.json`; folders starting with `_` are ignored.
     holding secrets others must not read), `media` (owner of the media folder), or `root` (only for modules that
     act on the whole machine). Owner of `data/<id>/` and of its token.
   - `command`: script and arguments run with the hub's Node.js in `service/` (default `["server.js"]`).
+  - `check`: a GET route that answers 200 through the page proxy when the module works (`admin-hub selftest`).
   - `env`: extra environment, with placeholders `{data}` (`data/<id>`), `{secrets}`, `{runtime}`, `{state}`,
     `{home}` (installed code), `{install}` (install root), `{vendor}`, `{envfile}` (hub.env), `{module}`, `{port}`, `{url:<other-module>}`, `{env:NAME}` (a hub.env value).
     Always set: `HOST`, `PORT`, `TOKEN_FILE`, `TMPDIR` (`<state>/tmp/<id>`), `HOME`, `PATH`.

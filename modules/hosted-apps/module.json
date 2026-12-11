@@ -7,6 +7,7 @@
   "command": [
     "server.js"
   ],
+  "check": "/api/status",
   "env": {
     "NGINX_DIR": "{env:NGINX_DIR}",
     "SETTINGS_FILE": "{data}/settings.json",

@@ -7,6 +7,7 @@
   "command": [
     "server.js"
   ],
+  "check": "/api/health",
   "env": {
     "VAULT_DB": "{data}/vault.sqlite",
     "VAULT_KEY_FILE": "{secrets}/vault_key",

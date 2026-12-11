@@ -67,6 +67,8 @@ export function init(cfg, { log = (...a) => console.log('[init]', ...a) } = {}) 
   secret('grafana_oauth_client_secret', { kind: 'empty', uid: hub.uid, gid: hub.gid, mode: 0o400 });
   const pid = cfg.users.pocketId;
   secret('pocket_id_encryption_key', { kind: 'base64_32', uid: pid.uid, gid: pid.gid, mode: 0o400 });
+  // Pocket ID admin API key for `admin-hub sso` (root reads it; Pocket ID loads it at start).
+  secret('pocket_id_api_key', { kind: 'hex32', uid: pid.uid, gid: pid.gid, mode: 0o400 });
   dir(path.join(cfg.data, 'grafana'), hub.uid, hub.gid, 0o750, { tree: true });
   dir(path.join(cfg.data, 'prometheus'), hub.uid, hub.gid, 0o750, { tree: true });
   dir(path.join(cfg.data, 'pocket-id'), pid.uid, pid.gid, 0o700, { tree: true });

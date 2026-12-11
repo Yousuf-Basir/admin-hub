@@ -1,0 +1,52 @@
+name: ci
+on:
+  push:
+    branches: [main, native]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: sudo env "PATH=$PATH" bash scripts/test.sh
+
+  # The real installer on a clean machine: install, self-test, restart, update in place, uninstall.
+  install:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/release.sh 0.0.0-ci dist
+      - run: sudo bash install.sh --release-file dist/admin-hub-0.0.0-ci.tar.gz --id-url http://localhost:1411
+      - run: sudo admin-hub status
+      - run: sudo admin-hub selftest
+      - run: sudo admin-hub sso --user ci-admin --email ci@example.com
+      - run: sudo admin-hub restart vault && sleep 5 && sudo admin-hub selftest
+      - run: sudo bash install.sh --release-file dist/admin-hub-0.0.0-ci.tar.gz
+      - run: sudo env BACKUP_PASSPHRASE=ci-passphrase admin-hub backup --file /tmp/ci.ahb && sudo env BACKUP_PASSPHRASE=ci-passphrase admin-hub restore /tmp/ci.ahb --force && sudo admin-hub selftest
+      - if: failure()
+        run: sudo admin-hub logs -n 300 || sudo tail -n 300 /var/log/admin-hub/hub.log || true
+      - run: sudo admin-hub uninstall --purge --yes && test ! -e /opt/admin-hub && test ! -e /var/lib/admin-hub
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: install
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/release.sh "${GITHUB_REF_NAME#v}" dist
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" dist/admin-hub-*.tar.gz dist/SHA256SUMS --title "$GITHUB_REF_NAME" --generate-notes

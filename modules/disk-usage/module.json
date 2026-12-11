@@ -7,6 +7,7 @@
   "command": [
     "server.js"
   ],
+  "check": "/api/settings",
   "env": {
     "HOST_ROOT": "/",
     "SETTINGS_FILE": "{data}/settings.json",

@@ -1,0 +1,14 @@
+#!/bin/sh
+# The admin-hub command (core/cli/admin-hub.mjs) with the pinned Node.js.
+set -e
+f=$0
+while [ -L "$f" ]; do l=$(readlink "$f"); case "$l" in /*) f=$l ;; *) f=$(dirname "$f")/$l ;; esac; done
+here=$(cd "$(dirname "$f")" && pwd -P)
+code=$(dirname "$here")
+# Installed: /opt/admin-hub/releases/<v>/bin -> vendor at /opt/admin-hub/vendor (or HUB_VENDOR).
+case "$code" in */releases/*) install=$(dirname "$(dirname "$code")") ;; *) install=$code ;; esac
+vendor=${HUB_VENDOR:-$install/vendor}
+ver=$(awk '$1=="node"{print $2; exit}' "$code/core/vendor/vendor.lock")
+node=$vendor/node-$ver/bin/node
+[ -x "$node" ] || node=$(command -v node) || { echo "Node.js not found ($vendor/node-$ver)" >&2; exit 1; }
+exec "$node" --no-warnings "$code/core/cli/admin-hub.mjs" "$@"
