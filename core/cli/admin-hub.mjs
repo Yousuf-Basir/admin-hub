@@ -205,17 +205,15 @@ const commands = {
     if (!ok) die('Pocket ID does not answer with the hub API key (sudo admin-hub logs pocket-id)');
 
     const root = cfg.env.GRAFANA_ROOT_URL;
-    const groups = (await api('GET', '/user-groups?search=grafana-admins')).data ?? [];
+    const groups = (await api('GET', '/user-groups?pagination[limit]=100')).data ?? [];
     const group = groups.find((g) => g.name === 'grafana-admins') ?? await api('POST', '/user-groups', { name: 'grafana-admins', friendlyName: 'Grafana admins' });
-    const clients = (await api('GET', '/oidc/clients?search=grafana')).data ?? [];
     const want = { callbackURLs: [`${root}login/generic_oauth`], logoutCallbackURLs: [`${root}login`] };
-    let client = clients.find((c) => c.id === 'grafana');
+    const client = await api('GET', '/oidc/clients/grafana').catch((e) => (/ 404 /.test(e.message) ? null : Promise.reject(e)));
     if (!client) {
-      client = await api('POST', '/oidc/clients', { id: 'grafana', name: 'Admin hub', ...want, isPublic: false, pkceEnabled: true, isGroupRestricted: true });
+      await api('POST', '/oidc/clients', { id: 'grafana', name: 'Admin hub', ...want, isPublic: false, pkceEnabled: true, isGroupRestricted: true, skipConsent: true });
       console.log('created Pocket ID client "grafana"');
     } else {
-      const full = await api('GET', '/oidc/clients/grafana');
-      await api('PUT', '/oidc/clients/grafana', { ...full, ...want, pkceEnabled: true, isGroupRestricted: true });
+      await api('PUT', '/oidc/clients/grafana', { ...client, ...want, pkceEnabled: true, isGroupRestricted: true, skipConsent: true });
       console.log(`Pocket ID client "grafana": callback ${want.callbackURLs[0]}`);
     }
     await api('PUT', '/oidc/clients/grafana/allowed-user-groups', { userGroupIds: [group.id] });
@@ -227,7 +225,7 @@ const commands = {
       console.log('created the client secret');
     }
     if (user) {
-      const found = ((await api('GET', `/users?search=${encodeURIComponent(user)}`)).data ?? []).find((u) => u.username === user);
+      const found = ((await api('GET', `/users?search=${encodeURIComponent(user)}&pagination[limit]=100`)).data ?? []).find((u) => u.username === user);
       const u = found ?? await api('POST', '/users', { username: user, email: email ?? undefined, firstName: user, displayName: user, isAdmin: true, userGroupIds: [group.id] });
       if (found) await api('PUT', `/users/${u.id}/user-groups`, { userGroupIds: [...new Set([...(await api('GET', `/users/${u.id}/groups`)).map((g) => g.id), group.id])] });
       console.log(`${found ? 'updated' : 'created'} Pocket ID admin ${user} (group grafana-admins)`);
