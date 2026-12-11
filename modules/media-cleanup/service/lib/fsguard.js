@@ -1,9 +1,12 @@
+import { realpathSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 
 // Media containers see the host's /srv/media-data as /data.
 export function createFsGuard({ mediaRoot = '/srv/media-data', dataPrefix = '/data', roots }) {
-  const root = path.resolve(mediaRoot);
+  // Resolved once, so a media folder reached through a symlinked parent (macOS /var -> /private/var, /Volumes, …)
+  // works; a symlink swapped in later is still refused below.
+  const root = (() => { try { return realpathSync(path.resolve(mediaRoot)); } catch { return path.resolve(mediaRoot); } })();
   const allowed = roots.map((r) => path.join(root, r));
   const inside = (p, r) => p.startsWith(r + path.sep);
   const within = (p, r) => p === r || inside(p, r);

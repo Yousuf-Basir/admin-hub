@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import http from 'node:http';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
@@ -202,7 +203,7 @@ export function createApp({ token, fsg, up, auditFile, settings, rebuild, mediaD
 if (import.meta.url === `file://${process.argv[1]}`) {
   const token = (await fs.readFile(process.env.TOKEN_FILE ?? '/run/hub-secrets/modules/media-cleanup.token', 'utf8')).trim();
   if (token.length < 32) throw new Error('Service token is missing or too short');
-  const mediaDir = path.resolve(process.env.MEDIA_DIR ?? '/media');
+  const mediaDir = (() => { const d = path.resolve(process.env.MEDIA_DIR ?? '/media'); try { return realpathSync(d); } catch { return d; } })();
   const settings = createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json');
   const rebuild = () => ({
     fsg: createFsGuard({ mediaRoot: mediaDir, dataPrefix: settings.get().appPathPrefix, roots: settings.get().roots }),
