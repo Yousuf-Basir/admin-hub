@@ -2,10 +2,20 @@
   "id": "hosted-apps",
   "name": "Hosted apps",
   "plugin": "yousufbasir-hostedapps-app",
-  "uid": 0,
-  "gid": 0,
+  "port": 3046,
+  "runAs": "root",
+  "command": [
+    "server.js"
+  ],
+  "env": {
+    "NGINX_DIR": "{env:NGINX_DIR}",
+    "SETTINGS_FILE": "{data}/settings.json",
+    "DASHBOARD_FILE": "{runtime}/dashboards/hosted-apps/hosted-apps.json",
+    "AUDIT_FILE": "{data}/actions.jsonl",
+    "ARCHIVE_DIR": "{data}/archive",
+    "HOST_CONTROL": "{env:HOST_CONTROL}",
+    "HUB_DIR": "{home}"
+  },
   "dashboardsWritable": true,
-  "metrics": {
-    "target": "hosted-apps:3046"
-  }
+  "metrics": {}
 }

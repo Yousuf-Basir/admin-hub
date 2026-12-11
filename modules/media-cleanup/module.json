@@ -2,9 +2,16 @@
   "id": "media-cleanup",
   "name": "Media cleanup",
   "plugin": "yousufbasir-mediacleanup-app",
-  "uid": 1000,
-  "gid": 1000,
-  "metrics": {
-    "target": "media-cleanup:3041"
-  }
+  "port": 3041,
+  "runAs": "media",
+  "command": [
+    "server.js"
+  ],
+  "env": {
+    "MEDIA_DIR": "{env:MEDIA_DIR}",
+    "SETTINGS_FILE": "{data}/settings.json",
+    "AUDIT_FILE": "{data}/deletions.jsonl",
+    "DISK_USAGE_URL": "{url:disk-usage}"
+  },
+  "metrics": {}
 }

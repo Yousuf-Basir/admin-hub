@@ -2,20 +2,27 @@
   "id": "vault",
   "name": "Vault",
   "plugin": "yousufbasir-vault-app",
-  "uid": 0,
+  "port": 3043,
+  "runAs": "own",
+  "command": [
+    "server.js"
+  ],
+  "env": {
+    "VAULT_DB": "{data}/vault.sqlite",
+    "VAULT_KEY_FILE": "{secrets}/vault_key",
+    "CODEX_URL": "{env:VAULT_AI_URL}",
+    "CODEX_MODEL": "{env:VAULT_AI_MODEL}",
+    "CODEX_TOKEN_FILE": "{secrets}/vault_ai_token"
+  },
   "secrets": [
     {
       "file": "vault_key",
       "kind": "base64_32",
-      "uid": 0,
-      "gid": 0,
       "mode": "400"
     },
     {
       "file": "vault_ai_token",
       "kind": "empty",
-      "uid": 0,
-      "gid": 0,
       "mode": "400"
     }
   ]

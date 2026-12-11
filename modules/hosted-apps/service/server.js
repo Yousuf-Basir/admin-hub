@@ -147,8 +147,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // HOST_CONTROL: on (PM2, Docker, systemd, Projects) | docker (containers only, e.g. macOS) | off.
   const host = mode === 'off' ? null : createHost({ own: process.env.HUB_PROJECT ?? 'admin-hub', dockerOnly: mode === 'docker' });
   // The hub's own folder (never stopped or deleted from here): the host folder mounted at /app is <hub>/modules/hosted-apps/service.
-  let hubDir = null;
-  try {
+  let hubDir = process.env.HUB_DIR || null;
+  if (!hubDir) try {
     const me = await dockerApi('GET', `/containers/${encodeURIComponent(process.env.HOSTNAME ?? '')}/json`);
     const src = me.Mounts.find((m) => m.Destination === '/app')?.Source;
     if (src) hubDir = src.replace(/\/modules\/hosted-apps\/service$/, '');
@@ -163,6 +163,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     dashboardFile: process.env.DASHBOARD_FILE ?? '/dashboards/hosted-apps.json',
     auditFile: process.env.AUDIT_FILE ?? '/data/actions.jsonl',
   });
-  const bind = process.env.HOST ?? '0.0.0.0', port = Number(process.env.PORT ?? 3046);
+  const bind = process.env.HOST ?? '127.0.0.1', port = Number(process.env.PORT ?? 3046);
   http.createServer(app).listen(port, bind, () => { console.log(`hosted-apps listening on ${bind}:${port}${projects ? `, projects under ${settings.get().projectRoots.join(', ')} (hub ${hubDir})` : ''}`); app.start(); });
 }

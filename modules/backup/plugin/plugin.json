@@ -32,7 +32,7 @@
   "routes": [
     {
       "path": "api/*",
-      "url": "http://backup:3045/api",
+      "url": "{{ .JsonData.serviceUrl }}/api",
       "reqRole": "Admin",
       "headers": [
         {

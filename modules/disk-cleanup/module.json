@@ -2,9 +2,18 @@
   "id": "disk-cleanup",
   "name": "Disk cleanup",
   "plugin": "yousufbasir-diskcleanup-app",
-  "uid": 0,
-  "gid": 0,
-  "metrics": {
-    "target": "disk-cleanup:3047"
-  }
+  "port": 3047,
+  "runAs": "root",
+  "command": [
+    "server.js"
+  ],
+  "env": {
+    "SETTINGS_FILE": "{data}/settings.json",
+    "STATE_FILE": "{data}/state.json",
+    "AUDIT_FILE": "{data}/runs.jsonl",
+    "HOST_EXEC": "local",
+    "HOST_CONTROL": "{env:HOST_CONTROL}",
+    "HUB_TIMEZONE": "{env:HUB_TIMEZONE}"
+  },
+  "metrics": {}
 }

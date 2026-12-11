@@ -96,6 +96,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     dashboardFile: process.env.DASHBOARD_FILE ?? '/dashboards/system-storage.json',
   });
   const server = http.createServer(app);
-  const host = process.env.HOST ?? '0.0.0.0', port = Number(process.env.PORT ?? 3044);
+  const host = process.env.HOST ?? '127.0.0.1', port = Number(process.env.PORT ?? 3044);
   server.listen(port, host, () => { console.log(`disk-usage listening on ${host}:${port}`); app.start(); });
 }

@@ -32,7 +32,7 @@
   "routes": [
     {
       "path": "api/*",
-      "url": "http://disk-cleanup:3047/api",
+      "url": "{{ .JsonData.serviceUrl }}/api",
       "reqRole": "Admin",
       "headers": [
         {

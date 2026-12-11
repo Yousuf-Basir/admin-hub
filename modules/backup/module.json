@@ -2,9 +2,16 @@
   "id": "backup",
   "name": "Backup",
   "plugin": "yousufbasir-backup-app",
-  "uid": 0,
-  "gid": 0,
-  "metrics": {
-    "target": "backup:3045"
-  }
+  "port": 3045,
+  "runAs": "root",
+  "command": [
+    "server.js"
+  ],
+  "env": {
+    "SETTINGS_FILE": "{data}/settings.json",
+    "HISTORY_FILE": "{data}/history.json",
+    "HUB_DIR": "{state}",
+    "GRAFANA_ROOT_URL": "{env:GRAFANA_ROOT_URL}"
+  },
+  "metrics": {}
 }

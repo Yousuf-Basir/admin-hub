@@ -28,7 +28,7 @@
   "routes": [
     {
       "path": "api/*",
-      "url": "http://example:3050/api",
+      "url": "{{ .JsonData.serviceUrl }}/api",
       "reqRole": "Admin",
       "headers": [
         {

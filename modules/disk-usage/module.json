@@ -2,10 +2,17 @@
   "id": "disk-usage",
   "name": "Disk usage",
   "plugin": "yousufbasir-diskusage-app",
-  "uid": 0,
-  "gid": 0,
+  "port": 3044,
+  "runAs": "root",
+  "command": [
+    "server.js"
+  ],
+  "env": {
+    "HOST_ROOT": "/",
+    "SETTINGS_FILE": "{data}/settings.json",
+    "DASHBOARD_FILE": "{runtime}/dashboards/disk-usage/system-storage.json",
+    "DISABLED_MODULES": "{env:DISABLED_MODULES}"
+  },
   "dashboardsWritable": true,
-  "metrics": {
-    "target": "disk-usage:3044"
-  }
+  "metrics": {}
 }

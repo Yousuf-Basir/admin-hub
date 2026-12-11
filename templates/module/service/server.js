@@ -10,4 +10,4 @@ http.createServer((req, res) => {
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return send(res, 401, { error: 'Not authorised' });
   if (req.method === 'GET' && req.url === '/api/hello') return send(res, 200, { message: `Hello, ${req.headers['x-grafana-user'] ?? 'admin'}` });
   return send(res, 404, { error: 'Not found' });
-}).listen(Number(process.env.PORT ?? 3050), '0.0.0.0');
+}).listen(Number(process.env.PORT ?? 3050), process.env.HOST ?? '127.0.0.1');

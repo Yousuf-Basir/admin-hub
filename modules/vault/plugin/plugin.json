@@ -33,7 +33,7 @@
   "routes": [
     {
       "path": "api/*",
-      "url": "http://vault:3043/api",
+      "url": "{{ .JsonData.serviceUrl }}/api",
       "reqRole": "Admin",
       "headers": [
         {

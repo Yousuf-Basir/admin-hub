@@ -169,6 +169,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     host: createHost({ nsenter: process.env.HOST_EXEC !== 'local', mode: process.env.HOST_CONTROL ?? 'on' }),
     auditFile: process.env.AUDIT_FILE ?? '/data/runs.jsonl',
   });
-  const host = process.env.HOST ?? '0.0.0.0', port = Number(process.env.PORT ?? 3047);
+  const host = process.env.HOST ?? '127.0.0.1', port = Number(process.env.PORT ?? 3047);
   http.createServer(app).listen(port, host, () => { console.log(`disk-cleanup listening on ${host}:${port}`); app.start(); });
 }

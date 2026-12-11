@@ -1,0 +1,21 @@
+# Pinned third-party components: name version os arch url sha256 (checked by install.sh and core/vendor/fetch.sh).
+node 24.24.0 linux amd64 https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937
+node 24.24.0 linux arm64 https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8
+node 24.24.0 darwin amd64 https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz 584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272
+node 24.24.0 darwin arm64 https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
+grafana 13.2.4 linux amd64 https://dl.grafana.com/oss/release/grafana-13.2.4.linux-amd64.tar.gz c48765988fd88572607e4ea670251af8a8e64ab3e360d0f3cf67a6f3587b92ab
+grafana 13.2.4 linux arm64 https://dl.grafana.com/oss/release/grafana-13.2.4.linux-arm64.tar.gz 9517a0d21e2706b54521fbd720803698bba42859ca179e9905cc6b8fb05d67ab
+grafana 13.2.4 darwin amd64 https://dl.grafana.com/oss/release/grafana-13.2.4.darwin-amd64.tar.gz 5ac1baf6c4819a60c43512d90f43c9253b83c600d23293fdf05e318583a4eaad
+grafana 13.2.4 darwin arm64 https://dl.grafana.com/oss/release/grafana-13.2.4.darwin-arm64.tar.gz a910966466359212f1d875748a72a4638c7d3724448d0c369210b31d763b165d
+prometheus 3.5.5 linux amd64 https://github.com/prometheus/prometheus/releases/download/v3.5.5/prometheus-3.5.5.linux-amd64.tar.gz 64d0beab873272b861a91df41668bc852c7e2e5b23f75c16059fb15b5630c577
+prometheus 3.5.5 linux arm64 https://github.com/prometheus/prometheus/releases/download/v3.5.5/prometheus-3.5.5.linux-arm64.tar.gz b4676dba3271deea2a92a3e85ac31cde67be707fdff54c5dbf48c9f2ecac5085
+prometheus 3.5.5 darwin amd64 https://github.com/prometheus/prometheus/releases/download/v3.5.5/prometheus-3.5.5.darwin-amd64.tar.gz f6c86defa025de8e5fd79bcf45a098b193aaca60164564d4cae897032c9943be
+prometheus 3.5.5 darwin arm64 https://github.com/prometheus/prometheus/releases/download/v3.5.5/prometheus-3.5.5.darwin-arm64.tar.gz 20543aaa193abfa8ecaa71a980f264f541bfffd138892edc9edc039afb17b812
+node_exporter 1.11.1 linux amd64 https://github.com/prometheus/node_exporter/releases/download/v1.11.1/node_exporter-1.11.1.linux-amd64.tar.gz 9f5ea48e5bc7b656f8a91a32e7d7deb89f70f73dabd0d974418aca15f37d6810
+node_exporter 1.11.1 linux arm64 https://github.com/prometheus/node_exporter/releases/download/v1.11.1/node_exporter-1.11.1.linux-arm64.tar.gz ba1886efbd76cb96b0087c695ea8d1b9cb6e8aa946c996d744e9ee16c8e3591a
+node_exporter 1.11.1 darwin amd64 https://github.com/prometheus/node_exporter/releases/download/v1.11.1/node_exporter-1.11.1.darwin-amd64.tar.gz 782318ceb48cb5501271a666d1b015a9406c02cd45dbc9513deca005b91e03a5
+node_exporter 1.11.1 darwin arm64 https://github.com/prometheus/node_exporter/releases/download/v1.11.1/node_exporter-1.11.1.darwin-arm64.tar.gz e987428618362c2d2540a68b722bd982ef1486c9961631298f20ea8fd57d3be4
+pocket-id 2.19.3 linux amd64 https://github.com/pocket-id/pocket-id/releases/download/v2.19.3/pocket-id_linux_amd64 9c70adaaa4e4490c8b4db882de724f8a0672573ca50ba59d5250d3b40ab72a6b
+pocket-id 2.19.3 linux arm64 https://github.com/pocket-id/pocket-id/releases/download/v2.19.3/pocket-id_linux_arm64 83bc97832f5f52bb17a3e0dc7d2a54662f18ee4ca3b5c576ab00155a456ad512
+pocket-id 2.19.3 darwin amd64 https://github.com/pocket-id/pocket-id/releases/download/v2.19.3/pocket-id_darwin_amd64 e1fd0f327c38be65d6ed1339322032419db183c730df00b9ad964237d15b2736
+pocket-id 2.19.3 darwin arm64 https://github.com/pocket-id/pocket-id/releases/download/v2.19.3/pocket-id_darwin_arm64 c611591e4ad4bace49437cc882eda9b284a07bc92d25e8cc21e73bef547b4b79

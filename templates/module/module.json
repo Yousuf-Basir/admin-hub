@@ -2,6 +2,10 @@
   "id": "example",
   "name": "Example",
   "plugin": "yousufbasir-example-app",
-  "uid": 1000,
-  "gid": 1000
+  "port": 3050,
+  "runAs": "hub",
+  "command": ["server.js"],
+  "env": {
+    "SETTINGS_FILE": "{data}/settings.json"
+  }
 }

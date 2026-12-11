@@ -1,24 +1,15 @@
-// Admin hub setup, run by the `init` service before anything else starts.
+// Admin hub setup, run by hubd (as root) before it starts anything. Also runnable alone:
+//   node core/init/init.mjs            (reads HUB_ENV, default /etc/admin-hub/hub.env)
 // Idempotent: creates only what is missing and never overwrites a secret.
-//  - secrets/: Grafana admin password, Pocket ID key, one service token per
-//    module page, and any extra secrets a module declares.
-//  - data/<module>/ with the module's owner.
-//  - data/runtime/: generated Grafana config (unsigned-plugin allowlist, app
-//    provisioning with service tokens) and Prometheus config (module scrape jobs).
+//  - secrets/: Grafana admin password, Pocket ID key, one service token per module page, and any extra
+//    secrets a module declares. Owners: the process that reads it; Grafana's user can read module tokens.
+//  - data/<module>/ owned by the user the module runs as; state/tmp/<module>/ for its temp files.
+//  - data/runtime/: generated Grafana config (unsigned-plugin allowlist, app provisioning with service
+//    URLs and tokens), dashboards folders, Prometheus config (scrape jobs + alert rules).
 // Module contract: modules/<id>/module.json, see templates/module/README.md.
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-
-const HUB = '/hub';
-const at = (...p) => path.join(HUB, ...p);
-const log = (...a) => console.log('[init]', ...a);
-
-function dir(p, uid = 0, gid = 0, mode = 0o750) {
-  fs.mkdirSync(p, { recursive: true });
-  fs.chownSync(p, uid, gid);
-  fs.chmodSync(p, mode);
-}
 
 const generators = {
   password: () => randomBytes(18).toString('base64url'),
@@ -27,82 +18,134 @@ const generators = {
   empty: () => '',
 };
 
-// Create a secret if missing; always (re)apply owner and mode.
-function secret(rel, { kind = 'hex32', uid = 0, gid = 0, mode = 0o440 } = {}) {
-  const p = at('secrets', rel);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  if (!fs.existsSync(p)) {
-    fs.writeFileSync(p, generators[kind](), { mode: 0o600, flag: 'wx' });
-    log('created secret', rel);
+export function init(cfg, { log = (...a) => console.log('[init]', ...a) } = {}) {
+  const chown = (p, u, g) => { if (cfg.root) fs.chownSync(p, u, g); };
+  // Every file in a component's folder belongs to the account it runs as (moved from Docker, or the component got
+  // its own account): re-own whatever does not. Does not follow symlinks.
+  const chownTree = (p, u, g) => {
+    if (!cfg.root) return;
+    let n = 0;
+    const walk = (q) => {
+      const s = fs.lstatSync(q);
+      if (s.uid !== u || s.gid !== g) { fs.lchownSync(q, u, g); n += 1; }
+      if (s.isDirectory()) for (const e of fs.readdirSync(q)) walk(path.join(q, e));
+    };
+    walk(p);
+    if (n) log(`gave ${n} files in ${p} to ${u}:${g}`);
+  };
+  const dir = (p, uid = 0, gid = 0, mode = 0o750, { tree = false } = {}) => {
+    fs.mkdirSync(p, { recursive: true });
+    if (tree) chownTree(p, uid, gid); else chown(p, uid, gid);
+    fs.chmodSync(p, mode);
+  };
+  // Create a secret if missing; always (re)apply owner and mode.
+  const secret = (rel, { kind = 'hex32', uid = 0, gid = 0, mode = 0o440 } = {}) => {
+    const p = path.join(cfg.secrets, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    if (!fs.existsSync(p)) {
+      fs.writeFileSync(p, generators[kind](), { mode: 0o600, flag: 'wx' });
+      log('created secret', rel);
+    }
+    chown(p, uid, gid);
+    fs.chmodSync(p, mode);
+  };
+  const write = (p, text, mode = 0o644) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== text) fs.writeFileSync(p, text, { mode });
+    fs.chmodSync(p, mode);
+  };
+  const hub = cfg.users.hub;
+
+  // --- folders and core secrets ------------------------------------------------------------
+  dir(cfg.state, 0, 0, 0o755);
+  dir(cfg.data, 0, 0, 0o755);
+  // 751: each module reaches only its own token by name.
+  dir(cfg.secrets, 0, hub.gid, 0o751);
+  dir(path.join(cfg.secrets, 'modules'), 0, hub.gid, 0o751);
+  secret('grafana_admin_password', { kind: 'password', uid: hub.uid, gid: hub.gid, mode: 0o400 });
+  // Placeholder until the Pocket ID client is created (README, "Passkey sign-in").
+  secret('grafana_oauth_client_secret', { kind: 'empty', uid: hub.uid, gid: hub.gid, mode: 0o400 });
+  const pid = cfg.users.pocketId;
+  secret('pocket_id_encryption_key', { kind: 'base64_32', uid: pid.uid, gid: pid.gid, mode: 0o400 });
+  dir(path.join(cfg.data, 'grafana'), hub.uid, hub.gid, 0o750, { tree: true });
+  dir(path.join(cfg.data, 'prometheus'), hub.uid, hub.gid, 0o750, { tree: true });
+  dir(path.join(cfg.data, 'pocket-id'), pid.uid, pid.gid, 0o700, { tree: true });
+  dir(cfg.runtime, 0, 0, 0o755);
+  dir(path.join(cfg.runtime, 'dashboards'), 0, 0, 0o755);
+  dir(path.join(cfg.state, 'tmp'), 0, 0, 0o755);
+  // Pocket ID reads ./data relative to its working folder.
+  dir(path.join(cfg.runtime, 'pocket-id'), 0, 0, 0o755);
+  const link = path.join(cfg.runtime, 'pocket-id', 'data');
+  if (!fs.existsSync(link)) { fs.rmSync(link, { force: true }); fs.symlinkSync(path.join(cfg.data, 'pocket-id'), link); }
+
+  for (const m of cfg.modules) {
+    const { uid, gid } = m.user;
+    dir(path.join(cfg.data, m.id), uid, gid, 0o700, { tree: true });
+    dir(path.join(cfg.state, 'tmp', m.id), uid, gid, 0o700);
+    // Read by the module (owner) and by Grafana (group).
+    if (m.plugin) secret(`modules/${m.id}.token`, { uid, gid: hub.gid, mode: 0o440 });
+    for (const s of m.secrets ?? []) secret(s.file, { kind: s.kind, uid, gid, mode: parseInt(s.mode ?? '400', 8) });
+    if (m.dashboardsWritable) dir(path.join(cfg.runtime, 'dashboards', m.id), uid, gid, 0o755, { tree: true });
   }
-  fs.chownSync(p, uid, gid);
-  fs.chmodSync(p, mode);
+
+  // --- Grafana -----------------------------------------------------------------------------
+  const plugins = cfg.modules.filter((m) => m.plugin);
+  // Secrets as $__file{} references (Grafana reads them; *__FILE env variables only work in its Docker image).
+  write(path.join(cfg.runtime, 'grafana/grafana.ini'), [
+    '# Generated by core/init/init.mjs on every start; edit modules instead.',
+    '[security]', `admin_password = $__file{${cfg.secrets}/grafana_admin_password}`,
+    '[auth.generic_oauth]', `client_secret = $__file{${cfg.secrets}/grafana_oauth_client_secret}`,
+    '[plugins]', `allow_loading_unsigned_plugins = ${plugins.map((m) => m.plugin).join(',')}`,
+  ].join('\n') + '\n');
+  const prov = path.join(cfg.runtime, 'grafana/provisioning');
+  fs.rmSync(prov, { recursive: true, force: true });
+  for (const d of ['plugins', 'alerting', 'dashboards', 'datasources']) fs.mkdirSync(path.join(prov, d), { recursive: true });
+  write(path.join(prov, 'datasources/prometheus.yml'), [
+    'apiVersion: 1', 'datasources:', '  - name: Prometheus', '    uid: prometheus', '    type: prometheus', '    access: proxy',
+    `    url: http://127.0.0.1:${cfg.ports.prometheus}`, '    isDefault: true', '    editable: false', '    jsonData:', '      timeInterval: 30s',
+  ].join('\n') + '\n');
+  write(path.join(prov, 'dashboards/modules.yml'), [
+    'apiVersion: 1', 'providers:', '  # Dashboards shipped or generated by modules (data/runtime/dashboards/<module>/).', '  - name: Modules', '    type: file',
+    '    disableDeletion: true', '    updateIntervalSeconds: 10', '    options:', `      path: ${path.join(cfg.runtime, 'dashboards')}`,
+  ].join('\n') + '\n');
+  // Each page's proxy route is {{ .JsonData.serviceUrl }}/api with the module token as a header.
+  write(path.join(prov, 'plugins/modules.yml'), ['apiVersion: 1', 'apps:', ...plugins.flatMap((m) => [
+    `  - type: ${m.plugin}`, '    org_id: 1', '    disabled: false',
+    '    jsonData:', `      serviceUrl: http://127.0.0.1:${m.port}`,
+    '    secureJsonData:', `      serviceToken: $__file{${cfg.secrets}/modules/${m.id}.token}`,
+  ])].join('\n') + '\n');
+
+  // --- Prometheus ---------------------------------------------------------------------------
+  const target = (port) => `      - targets: ['127.0.0.1:${port}']`;
+  const jobs = [
+    '  - job_name: prometheus', '    static_configs:', target(cfg.ports.prometheus),
+    ...(cfg.nodeExporter ? ['  - job_name: node', '    static_configs:', target(cfg.ports.nodeExporter)] : []),
+    ...cfg.modules.filter((m) => m.metrics).flatMap((m) => [`  - job_name: ${m.id}`, `    metrics_path: ${m.metrics.path ?? '/metrics'}`, '    static_configs:', target(m.port)]),
+  ];
+  write(path.join(cfg.runtime, 'prometheus/prometheus.yml'), ['# Generated by core/init/init.mjs.', 'global:', '  scrape_interval: 30s', '  scrape_timeout: 10s', '  evaluation_interval: 30s',
+    'rule_files:', '  - rules/*.yml', 'scrape_configs:', ...jobs].join('\n') + '\n');
+  const rules = path.join(cfg.runtime, 'prometheus/rules');
+  fs.rmSync(rules, { recursive: true, force: true });
+  fs.mkdirSync(rules, { recursive: true });
+  fs.copyFileSync(path.join(cfg.home, 'core/prometheus/rules.yml'), path.join(rules, 'core.yml'));
+  for (const m of cfg.modules) {
+    const f = path.join(m.dir, 'prometheus-rules.yml');
+    if (fs.existsSync(f)) fs.copyFileSync(f, path.join(rules, `${m.id}.yml`));
+  }
+  for (const p of [path.join(cfg.runtime, 'grafana'), path.join(cfg.runtime, 'prometheus'), prov, rules]) fs.chmodSync(p, 0o755);
+  for (const f of fs.readdirSync(rules)) fs.chmodSync(path.join(rules, f), 0o644);
+  for (const d of fs.readdirSync(prov)) {
+    fs.chmodSync(path.join(prov, d), 0o755);
+    for (const f of fs.readdirSync(path.join(prov, d))) fs.chmodSync(path.join(prov, d, f), 0o644);
+  }
+
+  log(`ready: modules ${cfg.modules.map((m) => m.id).join(', ') || '(none)'}`);
 }
 
-const writeIfChanged = (p, text) => {
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== text) fs.writeFileSync(p, text, { mode: 0o644 });
-};
-
-// --- modules ---------------------------------------------------------------
-// DISABLED_MODULES (comma list in .env) turns modules off on this machine; also give their services
-// `profiles: [disabled]` in compose.override.yaml so they do not start.
-const disabled = new Set((process.env.DISABLED_MODULES ?? '').split(',').map((x) => x.trim()).filter(Boolean));
-const modules = fs.readdirSync(at('modules'), { withFileTypes: true })
-  .filter((d) => d.isDirectory() && !d.name.startsWith('_') && !disabled.has(d.name) && fs.existsSync(at('modules', d.name, 'module.json')))
-  .map((d) => ({ dir: d.name, ...JSON.parse(fs.readFileSync(at('modules', d.name, 'module.json'), 'utf8')) }));
-for (const m of modules) {
-  if (m.id !== m.dir || !/^[a-z0-9-]+$/.test(m.id)) throw new Error(`modules/${m.dir}/module.json: id must equal the folder name`);
+// CLI: node core/init/init.mjs
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const { loadConfig, parseEnv } = await import('../hubd/lib/config.mjs');
+  const envFile = process.env.HUB_ENV ?? '/etc/admin-hub/hub.env';
+  const env = fs.existsSync(envFile) ? parseEnv(fs.readFileSync(envFile, 'utf8')) : {};
+  init(loadConfig({ home: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'), env }));
 }
-
-// --- core secrets and folders -------------------------------------------------
-dir(at('secrets'), 0, 0, 0o751);
-dir(at('secrets', 'modules'), 0, 0, 0o751);
-secret('grafana_admin_password', { kind: 'password', uid: 472, gid: 0, mode: 0o400 });
-// Placeholder until the Pocket ID client is created (see README, "Passkey sign-in").
-secret('grafana_oauth_client_secret', { kind: 'empty', uid: 472, gid: 0, mode: 0o400 });
-secret('pocket_id_encryption_key', { kind: 'base64_32', uid: 65532, gid: 65532, mode: 0o400 });
-dir(at('data', 'grafana'), 472, 0, 0o750);
-dir(at('data', 'prometheus'), 65534, 65534, 0o750);
-dir(at('data', 'pocket-id'), 65532, 65532, 0o700);
-dir(at('data', 'runtime'), 0, 0, 0o755);
-dir(at('data', 'runtime', 'dashboards'), 0, 0, 0o755);
-
-for (const m of modules) {
-  const uid = m.uid ?? 1000, gid = m.gid ?? uid;
-  dir(at('data', m.id), uid, gid, 0o700);
-  if (m.plugin) secret(`modules/${m.id}.token`, { uid, gid: 0, mode: 0o440 }); // read by the module and by Grafana (gid 0)
-  for (const s of m.secrets ?? []) secret(s.file, { kind: s.kind, uid: s.uid ?? uid, gid: s.gid ?? gid, mode: parseInt(s.mode ?? '400', 8) });
-  if (m.dashboardsWritable) dir(at('data', 'runtime', 'dashboards', m.id), uid, gid, 0o755);
-}
-
-// --- Grafana --------------------------------------------------------------------
-const plugins = modules.filter((m) => m.plugin);
-writeIfChanged(at('data/runtime/grafana/grafana.ini'),
-  `# Generated by core/init/init.mjs on every start; edit modules instead.\n[plugins]\nallow_loading_unsigned_plugins = ${plugins.map((m) => m.plugin).join(',')}\n`);
-const prov = at('data/runtime/grafana/provisioning');
-fs.rmSync(prov, { recursive: true, force: true });
-fs.cpSync(at('core/grafana/provisioning'), prov, { recursive: true });
-for (const d of ['plugins', 'alerting']) fs.mkdirSync(path.join(prov, d), { recursive: true });
-writeIfChanged(path.join(prov, 'plugins/modules.yml'), ['apiVersion: 1', 'apps:', ...plugins.flatMap((m) => [
-  `  - type: ${m.plugin}`, '    org_id: 1', '    disabled: false', '    secureJsonData:', `      serviceToken: $__file{/run/hub-secrets/modules/${m.id}.token}`,
-])].join('\n') + '\n');
-
-// --- Prometheus ---------------------------------------------------------------
-const nodeExporter = process.env.NODE_EXPORTER !== 'false';
-const jobs = [
-  '  - job_name: prometheus', '    static_configs:', "      - targets: ['localhost:9090']",
-  ...(nodeExporter ? ['  - job_name: node', '    static_configs:', `      - targets: ['${process.env.NODE_EXPORTER_TARGET || `${process.env.HUB_GATEWAY || '172.30.140.1'}:9100`}']`] : []),
-  ...modules.filter((m) => m.metrics).flatMap((m) => [`  - job_name: ${m.id}`, `    metrics_path: ${m.metrics.path ?? '/metrics'}`, '    static_configs:', `      - targets: ['${m.metrics.target}']`]),
-];
-writeIfChanged(at('data/runtime/prometheus/prometheus.yml'), ['# Generated by core/init/init.mjs.', 'global:', '  scrape_interval: 30s', '  scrape_timeout: 10s', '  evaluation_interval: 30s',
-  'rule_files:', '  - rules/*.yml', 'scrape_configs:', ...jobs].join('\n') + '\n');
-const rules = at('data/runtime/prometheus/rules');
-fs.rmSync(rules, { recursive: true, force: true });
-fs.mkdirSync(rules, { recursive: true });
-fs.copyFileSync(at('core/prometheus/rules.yml'), path.join(rules, 'core.yml'));
-for (const m of modules) if (fs.existsSync(at('modules', m.id, 'prometheus-rules.yml'))) fs.copyFileSync(at('modules', m.id, 'prometheus-rules.yml'), path.join(rules, `${m.id}.yml`));
-fs.chmodSync(at('data/runtime'), 0o755);
-for (const p of ['grafana', 'prometheus']) fs.chmodSync(at('data/runtime', p), 0o755);
-
-log(`ready: modules ${modules.map((m) => m.id).join(', ') || '(none)'}`);

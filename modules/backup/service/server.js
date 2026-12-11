@@ -182,5 +182,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     tmpDir: process.env.TMPDIR ?? '/tmp',
   });
   const port = Number(process.env.PORT ?? 3045);
-  http.createServer(app).listen(port, '0.0.0.0', () => { console.log(`backup listening on 0.0.0.0:${port}`); app.start(); });
+  const bind = process.env.HOST ?? '127.0.0.1';
+  http.createServer(app).listen(port, bind, () => { console.log(`backup listening on ${bind}:${port}`); app.start(); });
 }

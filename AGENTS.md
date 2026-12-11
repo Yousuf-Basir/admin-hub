@@ -42,5 +42,9 @@ the owner keeps them in a private repo (`SERVER.md` there). If such a file is av
 
 - Modules: backup, disk-cleanup, disk-usage, hosted-apps, media-cleanup, vault. All tests pass with
   `node --test test/*.test.js` in each `modules/<id>/service`.
-- Packaging today: one Docker Compose project (init container for secrets/config, bridge network). Being replaced by
-  the native install in PLAN.md ("Phase: native install, no Docker").
+- Packaging: moving from Docker Compose (`main`) to a native install (branch `native`, PLAN.md "Phase: native install").
+  On `native`: `core/hubd` supervisor (tests: `cd core/hubd && node --test test/*.test.mjs`), `core/init/init.mjs`,
+  `core/vendor/{vendor.lock,fetch.sh}`, `core/hub.env.example`; no compose files. README still describes Docker until M5.
+- Test a native build side by side: copy the tree to a prefix, `core/vendor/fetch.sh <prefix>/vendor`, a hub.env with
+  `HUB_VENDOR`, `HUB_STATE`, other ports (`GRAFANA_PORT`, `PORT_<ID>`, ...) and `HOST_CONTROL=off`, then run
+  `<vendor>/node-*/bin/node core/hubd/hubd.mjs --env <file>` as root (`--check` prints what would run).

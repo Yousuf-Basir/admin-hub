@@ -49,7 +49,7 @@
   "routes": [
     {
       "path": "api/*",
-      "url": "http://media-cleanup:3041/api",
+      "url": "{{ .JsonData.serviceUrl }}/api",
       "reqRole": "Admin",
       "headers": [
         {

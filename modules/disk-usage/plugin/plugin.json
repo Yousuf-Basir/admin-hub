@@ -32,7 +32,7 @@
   "routes": [
     {
       "path": "api/*",
-      "url": "http://disk-usage:3044/api",
+      "url": "{{ .JsonData.serviceUrl }}/api",
       "reqRole": "Admin",
       "headers": [
         {
