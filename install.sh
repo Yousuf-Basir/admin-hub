@@ -79,7 +79,8 @@ if [ -n "$RELEASE_FILE" ]; then
   expected=$(cut -d' ' -f1 < "$RELEASE_FILE.sha256" 2>/dev/null) || die "$RELEASE_FILE.sha256 not found"
 else
   if [ -z "$VERSION" ]; then
-    VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1)
+    # The release page redirects to /releases/tag/vX.Y.Z (no API rate limit, unlike api.github.com).
+    VERSION=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's#.*/releases/tag/v\{0,1\}##p')
     [ -n "$VERSION" ] || die "could not find the newest release of $REPO"
   fi
   base="https://github.com/$REPO/releases/download/v$VERSION"
