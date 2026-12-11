@@ -39,7 +39,7 @@ export function dockerApi(method, p, { socket = '/var/run/docker.sock', timeout 
       });
     });
     req.on('timeout', () => req.destroy(new Error('Docker API timed out')));
-    req.on('error', reject);
+    req.on('error', (e) => reject(e.code === 'ECONNREFUSED' ? Object.assign(new Error('Docker is not running (its socket does not answer)'), { status: 502 }) : e));
     req.end();
   });
 }

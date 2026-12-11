@@ -54,12 +54,24 @@ function config() {
 const version = () => { try { return fs.readFileSync(path.join(CODE, 'VERSION'), 'utf8').trim(); } catch { return 'dev'; } };
 
 // --- service + control socket --------------------------------------------------------------------------------
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function service(action) {
   if (!MAC) return run('systemctl', [action, UNIT]).status === 0;
-  const loaded = quiet('launchctl', ['print', `system/${LABEL}`]).status === 0;
-  if (action === 'stop') return loaded ? run('launchctl', ['bootout', `system/${LABEL}`]).status === 0 : true;
-  if (!loaded) return run('launchctl', ['bootstrap', 'system', PLIST]).status === 0;
-  return run('launchctl', ['kickstart', ...(action === 'restart' ? ['-k'] : []), `system/${LABEL}`]).status === 0;
+  const loaded = () => quiet('launchctl', ['print', `system/${LABEL}`]).status === 0;
+  if (action === 'stop') {
+    if (!loaded()) return true;
+    quiet('launchctl', ['bootout', `system/${LABEL}`]);
+    // bootout returns before the job is gone; wait so data is not in use (hubd stops everything within ~60 s).
+    for (let i = 0; i < 90 && loaded(); i++) sleepSync(1000);
+    return !loaded();
+  }
+  if (loaded()) return run('launchctl', ['kickstart', ...(action === 'restart' ? ['-k'] : []), `system/${LABEL}`]).status === 0;
+  // Right after an unload launchd may still refuse ("Bootstrap failed: 5"); try again for a little while.
+  for (let i = 0; i < 15; i++) {
+    if (quiet('launchctl', ['bootstrap', 'system', PLIST]).status === 0 || loaded()) return true;
+    sleepSync(2000);
+  }
+  return false;
 }
 
 function control(cfg, req) {
