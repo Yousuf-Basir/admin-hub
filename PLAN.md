@@ -63,8 +63,8 @@ Trade-offs
 - Supported first: Linux with systemd (Debian/Ubuntu/Fedora/RHEL/Arch, x86_64/arm64) and macOS 13+; not Alpine (musl) or BSD.
 - Lighter: no VM on macOS (Colima took 8 GB), no image layers; Grafana remains the largest process (~200-300 MB).
 
-Decisions needed from the owner: repository public (raw install URL needs it, after a secret scan of the history), Docker
-support dropped entirely, system-wide install with sudo, Linux+macOS scope first.
+Owner decisions (2026-12-11): repository public (history rewritten without machine notes), Docker support
+dropped entirely, system-wide install with sudo, Linux (systemd) + macOS 13+ first.
 
 ## Future work
 
