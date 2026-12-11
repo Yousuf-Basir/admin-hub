@@ -10,10 +10,10 @@ const fake = (outputs) => async (bin, args) => ({ stdout: outputs[bin] ?? '', st
 test('macOS: processes from ps + lsof (full exe path, working folder)', async () => {
   const exec = fake({
     ps: '    1     0 /sbin/launchd\n  501     1 /opt/homebrew/Cellar/node/24.1.0/bin/node\n  777   501 /bin/zsh\n',
-    lsof: 'p1\nfcwd\nn/\np501\nfcwd\nn/Users/luc/Projects/shop\np777\nfcwd\nn/Users/luc/Projects/shop/src\n',
+    lsof: 'p1\nfcwd\nn/\np501\nfcwd\nn/Users/alice/Projects/shop\np777\nfcwd\nn/Users/alice/Projects/shop/src\n',
   });
   const list = await processes(exec, 'darwin');
-  assert.deepEqual(list.find((p) => p.pid === 501), { pid: 501, ppid: 1, cgroup: '', comm: 'node', exe: '/opt/homebrew/Cellar/node/24.1.0/bin/node', cwd: '/Users/luc/Projects/shop' });
+  assert.deepEqual(list.find((p) => p.pid === 501), { pid: 501, ppid: 1, cgroup: '', comm: 'node', exe: '/opt/homebrew/Cellar/node/24.1.0/bin/node', cwd: '/Users/alice/Projects/shop' });
   assert.equal(list.find((p) => p.pid === 777).comm, 'zsh');
 });
 
