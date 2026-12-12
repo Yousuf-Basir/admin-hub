@@ -179,15 +179,19 @@ export function dashboard(settings, base, disabled = new Set(), quotaSources = {
   if (settings.quotaSources.length) {
     const targets = [];
     const quota = settings.quotaSources.map((id) => {
-      const windows = ['session', 'weekly'].map((name) => {
-        const refs = ['remaining_percent', 'reset_seconds', 'checked_seconds'].map((metric) => {
-          const r = ref(targets.length);
-          targets.push(q(r, `hub_ai_quota_${metric}{source="${id}",window="${name}"}`, `${id} ${name} ${metric}`));
-          return r;
-        });
-        return { name, remaining: refs[0], reset: refs[1], checked: refs[2] };
-      });
       const source = Object.hasOwn(quotaSources, id) ? quotaSources[id] : null;
+      const budget = source?.type === 'openrouter';
+      const windows = (budget ? ['budget'] : ['session', 'weekly']).map((name) => {
+        const refs = {};
+        for (const [key, metric] of Object.entries({ remaining: 'remaining_percent', reset: 'reset_seconds', checked: 'checked_seconds',
+          ...(budget ? { usedUsd: 'used_usd', remainingUsd: 'remaining_usd', limitUsd: 'limit_usd', cadence: 'cadence' } : {}) })) {
+          const i = targets.length;
+          const r = i < 26 ? ref(i) : `A${ref(i - 26)}`;
+          targets.push(q(r, `hub_ai_quota_${metric}{source="${id}",window="${name}"}`, `${id} ${name} ${metric}`));
+          refs[key] = r;
+        }
+        return { name, ...refs };
+      });
       return { id, name: source?.label ?? id, sessionLimit: source?.sessionLimit, windows };
     });
     d.panels.push({ id: 5, title: 'AI usage limits', type: 'yousufbasir-diskrings-panel', datasource: pie.datasource,

@@ -6,6 +6,8 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
   const size = (value) => grafana.formattedValueToString(bytes(value, 1));
   const dhakaTime = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true });
   const dhakaExact = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', dateStyle: 'medium', timeStyle: 'short' });
+  const dhakaDate = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', month: 'short', day: 'numeric' });
+  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
   function resetLabel(reset, now) {
     const minutes = Math.ceil((reset - now) / 60);
@@ -16,7 +18,8 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
       return `Resets in ${hours}h${rest ? ` ${rest}m` : ''}`;
     }
     const parts = Object.fromEntries(dhakaTime.formatToParts(reset * 1000).map(({ type, value }) => [type, value]));
-    return `Resets ${parts.weekday} ${parts.hour}${parts.minute === '00' ? '' : `:${parts.minute}`}${parts.dayPeriod}`;
+    const day = minutes >= 7 * 1440 ? dhakaDate.format(reset * 1000) : parts.weekday;
+    return `Resets ${day} ${parts.hour}${parts.minute === '00' ? '' : `:${parts.minute}`}${parts.dayPeriod}`;
   }
 
   function Quota({ tools, values, width, height, theme }) {
@@ -28,7 +31,15 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
       tools.map((tool) => {
         const windows = tool.windows.map((w, i) => {
           const reset = values.get(w.reset), checked = values.get(w.checked), remaining = values.get(w.remaining);
-          const live = remaining !== undefined && remaining <= 100 && checked !== undefined && now - checked < 1200 && (reset === undefined || reset > now);
+          const current = checked !== undefined && now - checked < 1200 && (reset === undefined || reset > now);
+          const live = current && remaining !== undefined && remaining <= 100;
+          if (w.name === 'budget') {
+            const used = current ? values.get(w.usedUsd) : undefined, left = values.get(w.remainingUsd), limit = values.get(w.limitUsd);
+            const label = ['Key budget', 'Daily budget', 'Weekly budget', 'Monthly budget'][values.get(w.cadence)] ?? 'Key budget';
+            const detail = used === undefined ? 'No current reading' : !live || left === undefined || limit === undefined ? `${dollars.format(used)} used total · No key spending cap` :
+              `${dollars.format(left)} remaining · ${dollars.format(used)} used of ${dollars.format(limit)}`;
+            return { name: w.name, label, detail, remaining: live ? remaining : null, reset, color: '#53c4a3' };
+          }
           return { name: w.name, label: w.name === 'session' ? '5-hour' : 'Weekly', remaining: live ? remaining : null, reset, color: i ? '#a78bfa' : '#56b7ee' };
         }).filter((w) => w.name !== 'session' || tool.sessionLimit !== false || w.remaining !== null);
         return h('section', { key: tool.id, 'aria-label': tool.name, style: { textAlign: 'center', padding: 4 } },
@@ -42,7 +53,7 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
             }))),
           windows.map((w) => h('div', { key: w.label, style: { marginBottom: 4 } },
             h('span', { style: { display: 'inline-block', verticalAlign: 'middle', width: 8, height: 8, marginRight: 6, borderRadius: '50%', background: w.color } }),
-            h('strong', null, w.label), ' · ', w.remaining === null ? 'No current reading' : `${Number(w.remaining.toFixed(1))}% remaining`,
+            h('strong', null, w.label), ' · ', w.detail ?? (w.remaining === null ? 'No current reading' : `${Number(w.remaining.toFixed(1))}% remaining`),
             w.remaining !== null && w.reset !== undefined ? h('div', { style: { color: muted, fontSize: 12 }, title: `${dhakaExact.format(w.reset * 1000)} (Bangladesh time)` }, resetLabel(w.reset, now)) : null)));
       }));
   }

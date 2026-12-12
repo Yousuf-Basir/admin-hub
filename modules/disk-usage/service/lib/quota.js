@@ -5,7 +5,38 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const exec = promisify(execFile);
-const names = ['session', 'weekly'];
+const names = ['session', 'weekly', 'budget'];
+const usd = (v) => Number.isFinite(v) && v >= 0;
+const vaultEntryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export function parseOpenRouter(data, at = Date.now()) {
+  const { limit, limit_remaining: left, limit_reset: period, usage } = data ?? {};
+  const date = new Date(at), y = date.getUTCFullYear(), m = date.getUTCMonth(), d = date.getUTCDate();
+  const cadence = period === 'daily' ? 1 : period === 'weekly' ? 2 : period === 'monthly' ? 3 : 0;
+  let reset = null;
+  if (cadence === 1) reset = Date.UTC(y, m, d + 1) / 1000;
+  if (cadence === 2) reset = Date.UTC(y, m, d + (8 - (date.getUTCDay() || 7))) / 1000;
+  if (cadence === 3) reset = Date.UTC(y, m + 1, 1) / 1000;
+  if (limit === null && left === null && usd(usage)) return { at, windows: { budget: { usedUsd: usage, remainingUsd: null, limitUsd: null, remaining: null, reset: null, cadence: 0 } } };
+  if (!usd(limit) || !Number.isFinite(left) || left > limit || (!cadence && period != null)) throw Error('Invalid OpenRouter budget');
+  const usedUsd = limit - left;
+  return { at, windows: { budget: { usedUsd, remainingUsd: Math.max(0, left), limitUsd: limit, remaining: limit ? Math.max(0, left) / limit * 100 : 0, reset, cadence } } };
+}
+
+async function readOpenRouter(source, { vaultOrigin, vaultToken, fetcher = fetch } = {}) {
+  if (!vaultEntryId.test(source.vaultEntry) || !/^http:\/\/127\.0\.0\.1:\d+$/.test(vaultOrigin ?? '') || !vaultToken) throw Error('OpenRouter needs the local Vault');
+  const get = async (url, headers) => {
+    const r = await fetcher(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw Error(`Quota source HTTP ${r.status}`);
+    return r.json();
+  };
+  const saved = await get(`${vaultOrigin}/api/entries/${source.vaultEntry}`, { 'X-Vault-Token': await vaultToken(), 'X-Grafana-User': 'ai-quota' });
+  const matches = saved.entry?.fields?.filter(({ label }) => label === source.vaultField);
+  const key = matches?.length === 1 && typeof matches[0].value === 'string' ? matches[0].value.trim() : null;
+  if (!key || !/^sk-or-v1-[a-f0-9]{64}$/i.test(key)) throw Error('OpenRouter key missing or malformed');
+  const { data } = await get('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` });
+  return parseOpenRouter(data);
+}
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 export const quotaId = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
@@ -66,8 +97,9 @@ export function loadQuotaSources(file) {
   if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length > 16) throw Error('Invalid quota source file');
   return Object.fromEntries(Object.entries(data).map(([id, source]) => {
     const absolute = (p) => typeof p === 'string' && path.isAbsolute(p);
-    if (!quotaId.test(id) || !source || !['codex', 'claude', 'file'].includes(source.type) ||
-        (source.type === 'file' ? !absolute(source.file) : !absolute(source.bin) || !absolute(source.home)) ||
+    if (!quotaId.test(id) || !source || !['codex', 'claude', 'file', 'openrouter'].includes(source.type) ||
+        (source.type === 'openrouter' ? !vaultEntryId.test(source.vaultEntry) || typeof source.vaultField !== 'string' || !source.vaultField.trim() :
+          source.type === 'file' ? !absolute(source.file) : !absolute(source.bin) || !absolute(source.home)) ||
         (source.type === 'claude' && (!absolute(source.cwd) || !absolute(source.tmux)))) throw Error('Invalid quota source');
     const label = source.label ?? id;
     if (typeof label !== 'string' || !label.trim() || label.length > 50 || /[\x00-\x1f]/.test(label)) throw Error('Invalid quota source label');
@@ -141,7 +173,8 @@ async function readClaude({ bin, home, cwd, tmux }) {
   } finally { await call('kill-server').catch(() => {}); }
 }
 
-export async function readQuota(source) {
+export async function readQuota(source, options) {
+  if (source.type === 'openrouter') return readOpenRouter(source, options);
   if (source.type === 'codex') return { at: Date.now(), windows: await readCodex(source) };
   if (source.type === 'claude') return { at: Date.now(), windows: await readClaude(source) };
   // Custom collectors atomically replace a normalized JSON file; the hub never runs a command supplied from settings.
@@ -162,6 +195,16 @@ export function quotaMetrics(ids, samples, now = Date.now()) {
     if (!quotaId.test(id) || !Number.isFinite(sample?.at) || sample.at > now + 30000 || now - sample.at > 20 * 60000) return [];
     return names.flatMap((name) => {
       const w = sample.windows?.[name];
+      if (name === 'budget') {
+        if (!usd(w?.usedUsd) || (w.reset != null && (!Number.isFinite(w.reset) || w.reset * 1000 <= now))) return [];
+        const budgetTags = `{source="${id}",window="budget"}`;
+        return [`hub_ai_quota_checked_seconds${budgetTags} ${Math.floor(sample.at / 1000)}\n`, `hub_ai_quota_used_usd${budgetTags} ${w.usedUsd}\n`,
+          ...(usd(w.remainingUsd) && usd(w.limitUsd) && usd(w.remaining) && w.remaining <= 100 ? [
+            `hub_ai_quota_remaining_usd${budgetTags} ${w.remainingUsd}\n`, `hub_ai_quota_limit_usd${budgetTags} ${w.limitUsd}\n`,
+            `hub_ai_quota_remaining_percent${budgetTags} ${w.remaining}\n`] : []),
+          ...(w.reset ? [`hub_ai_quota_reset_seconds${budgetTags} ${w.reset}\n`] : []),
+          `hub_ai_quota_cadence${budgetTags} ${[1, 2, 3].includes(w.cadence) ? w.cadence : 0}\n`];
+      }
       if (!Number.isFinite(w?.remaining) || w.remaining < 0 || w.remaining > 100 ||
           (w.reset != null && (!Number.isFinite(w.reset) || w.reset * 1000 <= now || w.reset * 1000 > now + 8 * 86400000))) return [];
       const tags = `{source="${id}",window="${name}"}`;

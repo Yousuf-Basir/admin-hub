@@ -144,6 +144,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     settings: createSettings(process.env.SETTINGS_FILE ?? '/data/settings.json'),
     sources: loadSources(process.env.DISK_SOURCES_FILE),
     quotaSources: loadQuotaSources(process.env.AI_QUOTA_SOURCES_FILE),
+    getQuota: (source) => readQuota(source, { vaultOrigin: process.env.AI_QUOTA_VAULT_ORIGIN,
+      vaultToken: () => fs.promises.readFile(process.env.AI_QUOTA_VAULT_TOKEN_FILE, 'utf8').then((v) => v.trim()) }),
     base,
     hostRoot: process.env.HOST_ROOT ?? '/',
     dashboardFile: process.env.DASHBOARD_FILE ?? '/dashboards/system-storage.json',

@@ -140,11 +140,14 @@ Register sources in the root-owned `secrets/ai-quota-sources.json` under the hub
 {
   "codex": { "type": "codex", "label": "Codex", "bin": "/path/to/codex", "home": "/path/to/cli-home" },
   "claude": { "type": "claude", "label": "Claude Code", "bin": "/path/to/claude", "home": "/path/to/cli-home", "cwd": "/path/to/empty-trusted-directory", "tmux": "/path/to/tmux" },
-  "other": { "type": "file", "label": "Other tool", "file": "/path/to/quota-snapshot.json" }
+  "other": { "type": "file", "label": "Other tool", "file": "/path/to/quota-snapshot.json" },
+  "openrouter": { "type": "openrouter", "label": "OpenRouter", "vaultEntry": "00000000-0000-0000-0000-000000000000", "vaultField": "API key" }
 }
 ```
 
 Codex uses its app-server quota RPC. Claude uses its signed-in CLI’s `/usage` screen in an empty, explicitly trusted workspace. That screen may omit an individual window, and future CLI versions can change its format. For a different tool, arrange for its own collector to atomically write a regular JSON file with `at` (Unix milliseconds) and `windows.session` and/or `windows.weekly`, each with `remaining` (percent) and optional `reset` (Unix seconds). No provider credentials go in the file or Grafana.
+
+OpenRouter requires the local Vault module and an existing key in the specified entry and field. The collector reads the key from Vault and calls `GET /api/v1/key` without making model requests. The ring shows the per-key spending budget in USD, not the account wallet. An uncapped key shows total spend without a remaining amount.
 
 ### Additional disks on the home chart
 

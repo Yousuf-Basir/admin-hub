@@ -14,6 +14,8 @@
     "SETTINGS_FILE": "{data}/settings.json",
     "DISK_SOURCES_FILE": "{secrets}/disk-sources.json",
     "AI_QUOTA_SOURCES_FILE": "{secrets}/ai-quota-sources.json",
+    "AI_QUOTA_VAULT_ORIGIN": "{url:vault}",
+    "AI_QUOTA_VAULT_TOKEN_FILE": "{secrets}/modules/vault.token",
     "DASHBOARD_FILE": "{runtime}/dashboards/disk-usage/system-storage.json",
     "DISABLED_MODULES": "{env:DISABLED_MODULES}"
   },
