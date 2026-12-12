@@ -21,7 +21,7 @@ export function createApp({ token, settings, base, hostRoot = '/host', dashboard
     pollingQuota = Promise.all(active.map(async (id) => {
       try {
         const s = await getQuota(quotaSources[id]);
-        if (Object.keys(s?.windows ?? {}).length) quotaSamples.set(id, s);
+        if (s?.account || Object.keys(s?.windows ?? {}).length) quotaSamples.set(id, s);
       } catch { /* keep the last known reading until it expires */ }
     })).finally(() => { pollingQuota = null; });
     return pollingQuota;

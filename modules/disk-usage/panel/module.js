@@ -29,6 +29,9 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
     const columns = Math.max(1, Math.min(tools.length, Math.floor(width / 220)));
     return h('div', { style: { width, height, overflow: 'auto', display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: 12, padding: 12, boxSizing: 'border-box', alignContent: 'start' } },
       tools.map((tool) => {
+        const wallet = tool.account;
+        const walletChecked = values.get(wallet?.checked), walletTotal = values.get(wallet?.total), walletUsed = values.get(wallet?.used);
+        const walletLive = walletChecked !== undefined && now - walletChecked < 1200 && walletTotal !== undefined && walletUsed !== undefined;
         const windows = tool.windows.map((w, i) => {
           const reset = values.get(w.reset), checked = values.get(w.checked), remaining = values.get(w.remaining);
           const current = checked !== undefined && now - checked < 1200 && (reset === undefined || reset > now);
@@ -51,6 +54,9 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
               return [h('circle', { key: `${i}track`, ...cfg, stroke: w.remaining === null ? theme.colors.border.medium : remainingColor }),
                 used > 0 && h('circle', { key: `${i}value`, ...cfg, stroke: w.color, strokeDasharray: `${used} ${Number((100 - used).toFixed(4))}` })];
             }))),
+          wallet && h('div', { style: { marginBottom: 8 } },
+            h('strong', null, 'Account credits'), ' · ', walletLive ? `${dollars.format(walletTotal - walletUsed)} remaining` : 'Balance unavailable',
+            walletLive && h('div', { style: { color: muted, fontSize: 12 } }, `${dollars.format(walletTotal)} total · ${dollars.format(walletUsed)} used`)),
           windows.map((w) => h('div', { key: w.label, style: { marginBottom: 4 } },
             h('span', { style: { display: 'inline-block', verticalAlign: 'middle', width: 8, height: 8, marginRight: 6, borderRadius: '50%', background: w.color } }),
             h('strong', null, w.label), ' · ', w.detail ?? (w.remaining === null ? 'No current reading' : `${Number(w.remaining.toFixed(1))}% remaining`),

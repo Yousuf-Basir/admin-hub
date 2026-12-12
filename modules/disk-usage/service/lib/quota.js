@@ -34,8 +34,18 @@ async function readOpenRouter(source, { vaultOrigin, vaultToken, fetcher = fetch
   const matches = saved.entry?.fields?.filter(({ label }) => label === source.vaultField);
   const key = matches?.length === 1 && typeof matches[0].value === 'string' ? matches[0].value.trim() : null;
   if (!key || !/^sk-or-v1-[a-f0-9]{64}$/i.test(key)) throw Error('OpenRouter key missing or malformed');
-  const { data } = await get('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` });
-  return parseOpenRouter(data);
+  const headers = { Authorization: `Bearer ${key}` };
+  const [budget, wallet] = await Promise.allSettled([
+    get('https://openrouter.ai/api/v1/key', headers).then(({ data }) => parseOpenRouter(data)),
+    get('https://openrouter.ai/api/v1/credits', headers),
+  ]);
+  const result = budget.status === 'fulfilled' ? budget.value : { at: Date.now(), windows: {} };
+  const data = wallet.status === 'fulfilled' ? wallet.value?.data : null;
+  if (usd(data?.total_credits) && usd(data?.total_usage)) {
+    result.account = { at: result.at, total: data.total_credits, used: data.total_usage, remaining: data.total_credits - data.total_usage };
+  }
+  if (!result.account && budget.status === 'rejected') throw budget.reason;
+  return result;
 }
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 export const quotaId = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -193,7 +203,15 @@ export function quotaMetrics(ids, samples, now = Date.now()) {
   return ids.flatMap((id) => {
     const sample = samples.get(id);
     if (!quotaId.test(id) || !Number.isFinite(sample?.at) || sample.at > now + 30000 || now - sample.at > 20 * 60000) return [];
-    return names.flatMap((name) => {
+    const a = sample.account;
+    const accountTags = `{source="${id}",window="account"}`;
+    const accountMetrics = usd(a?.total) && usd(a?.used) ? [
+      `hub_ai_quota_checked_seconds${accountTags} ${Math.floor(sample.at / 1000)}\n`,
+      `hub_ai_quota_limit_usd${accountTags} ${a.total}\n`,
+      `hub_ai_quota_used_usd${accountTags} ${a.used}\n`,
+      `hub_ai_quota_remaining_usd${accountTags} ${a.total - a.used}\n`,
+    ] : [];
+    return accountMetrics.concat(names.flatMap((name) => {
       const w = sample.windows?.[name];
       if (name === 'budget') {
         if (!usd(w?.usedUsd) || (w.reset != null && (!Number.isFinite(w.reset) || w.reset * 1000 <= now))) return [];
@@ -210,6 +228,6 @@ export function quotaMetrics(ids, samples, now = Date.now()) {
       const tags = `{source="${id}",window="${name}"}`;
       return [`hub_ai_quota_remaining_percent${tags} ${w.remaining}\n`, `hub_ai_quota_checked_seconds${tags} ${Math.floor(sample.at / 1000)}\n`,
         ...(w.reset ? [`hub_ai_quota_reset_seconds${tags} ${w.reset}\n`] : [])];
-    });
+    }));
   }).join('');
 }

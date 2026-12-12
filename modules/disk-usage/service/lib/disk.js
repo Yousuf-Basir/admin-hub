@@ -181,18 +181,22 @@ export function dashboard(settings, base, disabled = new Set(), quotaSources = {
     const quota = settings.quotaSources.map((id) => {
       const source = Object.hasOwn(quotaSources, id) ? quotaSources[id] : null;
       const budget = source?.type === 'openrouter';
-      const windows = (budget ? ['budget'] : ['session', 'weekly']).map((name) => {
+      const queryRefs = (name, metrics) => {
         const refs = {};
-        for (const [key, metric] of Object.entries({ remaining: 'remaining_percent', reset: 'reset_seconds', checked: 'checked_seconds',
-          ...(budget ? { usedUsd: 'used_usd', remainingUsd: 'remaining_usd', limitUsd: 'limit_usd', cadence: 'cadence' } : {}) })) {
+        for (const [key, metric] of Object.entries(metrics)) {
           const i = targets.length;
           const r = i < 26 ? ref(i) : `A${ref(i - 26)}`;
           targets.push(q(r, `hub_ai_quota_${metric}{source="${id}",window="${name}"}`, `${id} ${name} ${metric}`));
           refs[key] = r;
         }
-        return { name, ...refs };
-      });
-      return { id, name: source?.label ?? id, sessionLimit: source?.sessionLimit, windows };
+        return refs;
+      };
+      const windows = (budget ? ['budget'] : ['session', 'weekly']).map((name) => ({ name, ...queryRefs(name, {
+        remaining: 'remaining_percent', reset: 'reset_seconds', checked: 'checked_seconds',
+        ...(budget ? { usedUsd: 'used_usd', remainingUsd: 'remaining_usd', limitUsd: 'limit_usd', cadence: 'cadence' } : {}),
+      }) }));
+      const account = budget ? queryRefs('account', { total: 'limit_usd', used: 'used_usd', checked: 'checked_seconds' }) : undefined;
+      return { id, name: source?.label ?? id, sessionLimit: source?.sessionLimit, windows, account };
     });
     d.panels.push({ id: 5, title: 'AI usage limits', type: 'yousufbasir-diskrings-panel', datasource: pie.datasource,
       gridPos: { x: 0, y: pie.gridPos.y + pie.gridPos.h, w: 24, h: 12 }, targets, options: { quota },
