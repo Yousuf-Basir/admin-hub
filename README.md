@@ -132,7 +132,7 @@ Every deletion and download is logged to `data/media-cleanup/deletions.jsonl` an
 
 ### AI usage limits
 
-Select tools under **Disk usage → AI usage limits**. The home dashboard shows one circular meter per selected tool (outer 5-hour ring, inner weekly ring). The service polls every five minutes without submitting inference prompts. Missing, expired or stale quota is not estimated.
+Select tools under **Disk usage → AI usage limits**. The home dashboard shows one circular meter per selected tool: color is used quota, pale gray is remaining. Reset labels use Bangladesh time. The service polls every five minutes without submitting inference prompts. Missing, expired or stale quota is not estimated. For plans known not to have a 5-hour window, set `"sessionLimit": false` on that source to omit the unavailable 5-hour ring and label; a real 5-hour reading still displays if the plan changes.
 
 Register sources in the root-owned `secrets/ai-quota-sources.json` under the hub state directory, mode `0600`, then restart `disk-usage`. Use absolute paths, and only executables and directories trusted by the account running the module:
 

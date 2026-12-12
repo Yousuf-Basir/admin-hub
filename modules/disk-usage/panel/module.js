@@ -4,31 +4,46 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
   const pct = (value, total) => total ? value / total * 100 : 0;
   const bytes = grafana.getValueFormat('bytes');
   const size = (value) => grafana.formattedValueToString(bytes(value, 1));
+  const dhakaTime = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true });
+  const dhakaExact = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', dateStyle: 'medium', timeStyle: 'short' });
+
+  function resetLabel(reset, now) {
+    const minutes = Math.ceil((reset - now) / 60);
+    if (minutes <= 0) return 'Resets now';
+    if (minutes < 60) return `Resets in ${minutes}m`;
+    if (minutes <= 180) {
+      const hours = Math.floor(minutes / 60), rest = minutes % 60;
+      return `Resets in ${hours}h${rest ? ` ${rest}m` : ''}`;
+    }
+    const parts = Object.fromEntries(dhakaTime.formatToParts(reset * 1000).map(({ type, value }) => [type, value]));
+    return `Resets ${parts.weekday} ${parts.hour}${parts.minute === '00' ? '' : `:${parts.minute}`}${parts.dayPeriod}`;
+  }
 
   function Quota({ tools, values, width, height, theme }) {
     const now = Date.now() / 1000;
-    const format = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
     const muted = theme.colors.text.secondary;
+    const remainingColor = '#e5e7eb';
     const columns = Math.max(1, Math.min(tools.length, Math.floor(width / 220)));
     return h('div', { style: { width, height, overflow: 'auto', display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: 12, padding: 12, boxSizing: 'border-box', alignContent: 'start' } },
       tools.map((tool) => {
         const windows = tool.windows.map((w, i) => {
           const reset = values.get(w.reset), checked = values.get(w.checked), remaining = values.get(w.remaining);
           const live = remaining !== undefined && remaining <= 100 && checked !== undefined && now - checked < 1200 && (reset === undefined || reset > now);
-          return { label: w.name === 'session' ? '5-hour' : 'Weekly', remaining: live ? remaining : null, reset, color: i ? '#a78bfa' : '#56b7ee' };
-        });
+          return { name: w.name, label: w.name === 'session' ? '5-hour' : 'Weekly', remaining: live ? remaining : null, reset, color: i ? '#a78bfa' : '#56b7ee' };
+        }).filter((w) => w.name !== 'session' || tool.sessionLimit !== false || w.remaining !== null);
         return h('section', { key: tool.id, 'aria-label': tool.name, style: { textAlign: 'center', padding: 4 } },
           h('strong', null, tool.name),
           h('div', null, h('svg', { width: 138, height: 138, viewBox: '0 0 120 120', 'aria-hidden': true },
             windows.flatMap((w, i) => {
               const cfg = { cx: 60, cy: 60, r: i ? 38 : 51, pathLength: 100, fill: 'none', strokeWidth: 8, transform: 'rotate(-90 60 60)' };
-              return [h('circle', { key: `${i}track`, ...cfg, stroke: theme.colors.border.medium }),
-                w.remaining > 0 && h('circle', { key: `${i}value`, ...cfg, stroke: w.color, strokeDasharray: `${w.remaining} ${100 - w.remaining}` })];
+              const used = w.remaining === null ? 0 : Number((100 - w.remaining).toFixed(4));
+              return [h('circle', { key: `${i}track`, ...cfg, stroke: w.remaining === null ? theme.colors.border.medium : remainingColor }),
+                used > 0 && h('circle', { key: `${i}value`, ...cfg, stroke: w.color, strokeDasharray: `${used} ${Number((100 - used).toFixed(4))}` })];
             }))),
           windows.map((w) => h('div', { key: w.label, style: { marginBottom: 4 } },
             h('span', { style: { display: 'inline-block', verticalAlign: 'middle', width: 8, height: 8, marginRight: 6, borderRadius: '50%', background: w.color } }),
             h('strong', null, w.label), ' · ', w.remaining === null ? 'No current reading' : `${Number(w.remaining.toFixed(1))}% remaining`,
-            w.remaining !== null && w.reset !== undefined ? h('div', { style: { color: muted, fontSize: 12 } }, 'Resets ', format.format(w.reset * 1000)) : null)));
+            w.remaining !== null && w.reset !== undefined ? h('div', { style: { color: muted, fontSize: 12 }, title: `${dhakaExact.format(w.reset * 1000)} (Bangladesh time)` }, resetLabel(w.reset, now)) : null)));
       }));
   }
 

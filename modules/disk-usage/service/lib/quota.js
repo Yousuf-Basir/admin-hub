@@ -71,6 +71,7 @@ export function loadQuotaSources(file) {
         (source.type === 'claude' && (!absolute(source.cwd) || !absolute(source.tmux)))) throw Error('Invalid quota source');
     const label = source.label ?? id;
     if (typeof label !== 'string' || !label.trim() || label.length > 50 || /[\x00-\x1f]/.test(label)) throw Error('Invalid quota source label');
+    if (source.sessionLimit !== undefined && typeof source.sessionLimit !== 'boolean') throw Error('Invalid quota source sessionLimit');
     return [id, { ...source, label: label.trim() }];
   }));
 }

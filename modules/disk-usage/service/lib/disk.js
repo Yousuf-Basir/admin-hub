@@ -184,11 +184,12 @@ export function dashboard(settings, base, disabled = new Set(), quotaSources = {
         });
         return { name, remaining: refs[0], reset: refs[1], checked: refs[2] };
       });
-      return { id, name: Object.hasOwn(quotaSources, id) ? quotaSources[id].label : id, windows };
+      const source = Object.hasOwn(quotaSources, id) ? quotaSources[id] : null;
+      return { id, name: source?.label ?? id, sessionLimit: source?.sessionLimit, windows };
     });
     d.panels.push({ id: 5, title: 'AI usage limits', type: 'yousufbasir-diskrings-panel', datasource: pie.datasource,
       gridPos: { x: 0, y: pie.gridPos.y + pie.gridPos.h, w: 24, h: 12 }, targets, options: { quota },
-      description: 'Remaining subscription quota from each configured tool, refreshed even when idle. Missing windows are not estimated.',
+      description: 'Colored arcs are used quota; light gray is remaining. Reset times are in Bangladesh time. Missing windows are not estimated.',
       links: [{ title: 'AI usage settings', url: '/a/yousufbasir-diskusage-app#ai-usage-limits' }] });
   }
   return d;
