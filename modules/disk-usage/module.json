@@ -13,6 +13,7 @@
     "HOST_ROOT": "/",
     "SETTINGS_FILE": "{data}/settings.json",
     "DISK_SOURCES_FILE": "{secrets}/disk-sources.json",
+    "AI_QUOTA_SOURCES_FILE": "{secrets}/ai-quota-sources.json",
     "DASHBOARD_FILE": "{runtime}/dashboards/disk-usage/system-storage.json",
     "DISABLED_MODULES": "{env:DISABLED_MODULES}"
   },

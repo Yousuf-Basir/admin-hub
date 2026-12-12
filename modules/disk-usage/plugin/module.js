@@ -60,10 +60,12 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     var _b = useState(false), busy = _b[0], setBusy = _b[1];
     var _k = useState(null), picking = _k[0], setPicking = _k[1];
     var _d = useState(null), sources = _d[0], setSources = _d[1];
+    var _q = useState(null), quotas = _q[0], setQuotas = _q[1];
     function refresh() { call('GET', '/status').then(setStatus, function () {}); }
     useEffect(function () {
       call('GET', '/settings').then(function (r) { setS(r.settings); }, function (e) { setMsg({ severity: 'error', title: e.message }); });
       call('GET', '/disk-sources').then(function (r) { setSources(r.sources); }, function () { setSources([]); });
+      call('GET', '/quota-sources').then(function (r) { setQuotas(r.sources); }, function () {});
       refresh();
       var t = setInterval(refresh, 5000);
       return function () { clearInterval(t); };
@@ -126,6 +128,15 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
       h(ui.Button, { variant: 'secondary', icon: 'plus', disabled: !choices.length || disks.length >= 4,
         onClick: function () { setDisks(disks.concat([{ name: choices[0], source: choices[0], color: ['#a855f7', '#06b6d4', '#f97316', '#ec4899'][disks.length] }])); } }, 'Add disk'),
       sources && !sources.length ? h('p', { style: st.small }, 'No approved disk sources are configured on the host.') : null,
+      h('h3', { id: 'ai-usage-limits', style: { marginTop: 24 } }, 'AI usage limits'),
+      h('p', { style: st.muted }, 'Select up to four tools for the dashboard. Readings refresh every five minutes, even when the tools are idle.'),
+      h('div', { style: st.card }, quotas === null ? h('span', null, 'AI quota sources unavailable or loading.') : quotas.length === 0 ? h('span', null, 'No approved AI quota sources are configured on this host.') : quotas.concat((s.quotaSources || []).filter(function (id) { return !quotas.some(function (q) { return q.id === id; }); }).map(function (id) { return { id: id, name: id + ' (not configured)' }; })).map(function (q) {
+        var selected = s.quotaSources || [];
+        var checked = selected.includes(q.id);
+        return h('label', { key: q.id, style: { display: 'block', margin: '6px 0' } },
+          h('input', { type: 'checkbox', checked: checked, disabled: !checked && selected.length >= 4,
+            onChange: function () { setS(Object.assign({}, s, { quotaSources: checked ? selected.filter(function (id) { return id !== q.id; }) : selected.concat(q.id) })); } }), ' ', q.name);
+      })),
       h('h3', { style: { marginTop: 24 } }, 'Chart'),
       h('div', { style: st.card }, h('div', { style: st.row },
         h(ui.Field, { label: 'Other', style: { margin: 0 } }, h(ColorInput, { st: st, label: 'Colour of Other', value: s.otherColor, onChange: function (v) { setS(Object.assign({}, s, { otherColor: v })); } })),

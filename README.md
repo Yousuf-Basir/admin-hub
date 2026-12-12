@@ -130,6 +130,22 @@ same folder (e.g. `/data` inside their containers), and each app's address and k
 `http://127.0.0.1:7878` for Radarr. Runs as the owner of `MEDIA_DIR` (default `/srv/media-data`; `--media-dir`).
 Every deletion and download is logged to `data/media-cleanup/deletions.jsonl` and triggers a Disk usage rescan.
 
+### AI usage limits
+
+Select tools under **Disk usage → AI usage limits**. The home dashboard shows one circular meter per selected tool (outer 5-hour ring, inner weekly ring). The service polls every five minutes without submitting inference prompts. Missing, expired or stale quota is not estimated.
+
+Register sources in the root-owned `secrets/ai-quota-sources.json` under the hub state directory, mode `0600`, then restart `disk-usage`. Use absolute paths, and only executables and directories trusted by the account running the module:
+
+```json
+{
+  "codex": { "type": "codex", "label": "Codex", "bin": "/path/to/codex", "home": "/path/to/cli-home" },
+  "claude": { "type": "claude", "label": "Claude Code", "bin": "/path/to/claude", "home": "/path/to/cli-home", "cwd": "/path/to/empty-trusted-directory", "tmux": "/path/to/tmux" },
+  "other": { "type": "file", "label": "Other tool", "file": "/path/to/quota-snapshot.json" }
+}
+```
+
+Codex uses its app-server quota RPC. Claude uses its signed-in CLI’s `/usage` screen in an empty, explicitly trusted workspace. That screen may omit an individual window, and future CLI versions can change its format. For a different tool, arrange for its own collector to atomically write a regular JSON file with `at` (Unix milliseconds) and `windows.session` and/or `windows.weekly`, each with `remaining` (percent) and optional `reset` (Unix seconds). No provider credentials go in the file or Grafana.
+
 ### Additional disks on the home chart
 
 The local root disk stays on the outer ring. **Disk usage → Additional disks** adds up to four thinner inner rings, each showing used and available space for one filesystem. No extra panels are created.

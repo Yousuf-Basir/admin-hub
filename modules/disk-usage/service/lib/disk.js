@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { sourceId } from './additional.js';
+import { quotaId } from './quota.js';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 const MAC = process.platform === 'darwin';
@@ -15,6 +16,7 @@ export const DEFAULTS = {
   freeColor: '#ffffff',
   scanMinutes: 30,
   additionalDisks: [],
+  quotaSources: [],
   network: { interface: MAC ? 'en0' : 'eth0', speedMbps: 1000 },
 };
 
@@ -60,7 +62,8 @@ export function validate(input) {
     sources.add(source);
     return { name, source, color: color.toLowerCase() };
   });
-  return { categories: s.categories, otherColor: s.otherColor.toLowerCase(), freeColor: s.freeColor.toLowerCase(), scanMinutes: s.scanMinutes, network: s.network, additionalDisks };
+  if (!Array.isArray(s.quotaSources) || s.quotaSources.length > 4 || s.quotaSources.some((id) => typeof id !== 'string' || !quotaId.test(id)) || new Set(s.quotaSources).size !== s.quotaSources.length) throw bad('Select up to four distinct AI quota sources');
+  return { categories: s.categories, otherColor: s.otherColor.toLowerCase(), freeColor: s.freeColor.toLowerCase(), scanMinutes: s.scanMinutes, network: s.network, additionalDisks, quotaSources: s.quotaSources };
 }
 
 export function createSettings(file) {
@@ -130,7 +133,7 @@ export function metrics(result) {
 }
 
 // Home dashboard: CPU/RAM/network gauges + a donut with one slice per category, Other and Free.
-export function dashboard(settings, base, disabled = new Set()) {
+export function dashboard(settings, base, disabled = new Set(), quotaSources = {}) {
   const d = structuredClone(base);
   const mbps = settings.network.speedMbps * 1e6;
   const net = d.panels[2];
@@ -170,5 +173,23 @@ export function dashboard(settings, base, disabled = new Set()) {
   const on = (m) => !disabled.has(m);
   d.links = [on('hosted-apps') && link('Hosted apps', '/d/hosted-apps', 'bolt'), on('media-cleanup') && link('Media Manager', '/a/yousufbasir-mediacleanup-app', 'external link'), link('Disk usage settings', '/a/yousufbasir-diskusage-app', 'dashboard')].filter(Boolean);
   pie.links = [on('media-cleanup') && { title: 'Media Manager', url: '/a/yousufbasir-mediacleanup-app' }, { title: 'Disk usage settings', url: '/a/yousufbasir-diskusage-app' }].filter(Boolean);
+  if (settings.quotaSources.length) {
+    const targets = [];
+    const quota = settings.quotaSources.map((id) => {
+      const windows = ['session', 'weekly'].map((name) => {
+        const refs = ['remaining_percent', 'reset_seconds', 'checked_seconds'].map((metric) => {
+          const r = ref(targets.length);
+          targets.push(q(r, `hub_ai_quota_${metric}{source="${id}",window="${name}"}`, `${id} ${name} ${metric}`));
+          return r;
+        });
+        return { name, remaining: refs[0], reset: refs[1], checked: refs[2] };
+      });
+      return { id, name: Object.hasOwn(quotaSources, id) ? quotaSources[id].label : id, windows };
+    });
+    d.panels.push({ id: 5, title: 'AI usage limits', type: 'yousufbasir-diskrings-panel', datasource: pie.datasource,
+      gridPos: { x: 0, y: pie.gridPos.y + pie.gridPos.h, w: 24, h: 12 }, targets, options: { quota },
+      description: 'Remaining subscription quota from each configured tool, refreshed even when idle. Missing windows are not estimated.',
+      links: [{ title: 'AI usage settings', url: '/a/yousufbasir-diskusage-app#ai-usage-limits' }] });
+  }
   return d;
 }

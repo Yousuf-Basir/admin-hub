@@ -5,6 +5,33 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
   const bytes = grafana.getValueFormat('bytes');
   const size = (value) => grafana.formattedValueToString(bytes(value, 1));
 
+  function Quota({ tools, values, width, height, theme }) {
+    const now = Date.now() / 1000;
+    const format = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    const muted = theme.colors.text.secondary;
+    const columns = Math.max(1, Math.min(tools.length, Math.floor(width / 220)));
+    return h('div', { style: { width, height, overflow: 'auto', display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: 12, padding: 12, boxSizing: 'border-box', alignContent: 'start' } },
+      tools.map((tool) => {
+        const windows = tool.windows.map((w, i) => {
+          const reset = values.get(w.reset), checked = values.get(w.checked), remaining = values.get(w.remaining);
+          const live = remaining !== undefined && remaining <= 100 && checked !== undefined && now - checked < 1200 && (reset === undefined || reset > now);
+          return { label: w.name === 'session' ? '5-hour' : 'Weekly', remaining: live ? remaining : null, reset, color: i ? '#a78bfa' : '#56b7ee' };
+        });
+        return h('section', { key: tool.id, 'aria-label': tool.name, style: { textAlign: 'center', padding: 4 } },
+          h('strong', null, tool.name),
+          h('div', null, h('svg', { width: 138, height: 138, viewBox: '0 0 120 120', 'aria-hidden': true },
+            windows.flatMap((w, i) => {
+              const cfg = { cx: 60, cy: 60, r: i ? 38 : 51, pathLength: 100, fill: 'none', strokeWidth: 8, transform: 'rotate(-90 60 60)' };
+              return [h('circle', { key: `${i}track`, ...cfg, stroke: theme.colors.border.medium }),
+                w.remaining > 0 && h('circle', { key: `${i}value`, ...cfg, stroke: w.color, strokeDasharray: `${w.remaining} ${100 - w.remaining}` })];
+            }))),
+          windows.map((w) => h('div', { key: w.label, style: { marginBottom: 4 } },
+            h('span', { style: { display: 'inline-block', verticalAlign: 'middle', width: 8, height: 8, marginRight: 6, borderRadius: '50%', background: w.color } }),
+            h('strong', null, w.label), ' · ', w.remaining === null ? 'No current reading' : `${Number(w.remaining.toFixed(1))}% remaining`,
+            w.remaining !== null && w.reset !== undefined ? h('div', { style: { color: muted, fontSize: 12 } }, 'Resets ', format.format(w.reset * 1000)) : null)));
+      }));
+  }
+
   function Panel({ data, options, width, height }) {
     const theme = ui.useTheme2();
     const track = theme.colors.border.medium;
@@ -14,6 +41,7 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
       const value = field?.values.at(-1);
       if (Number.isFinite(value) && value >= 0) values.set(frame.refId, value);
     }
+    if (options.quota) return h(Quota, { tools: options.quota, values, width, height, theme });
     const outer = (options.outer ?? []).map((item) => ({ ...item, value: values.get(item.refId) }));
     const rings = (options.rings ?? []).map((disk) => ({ ...disk, used: values.get(disk.used), available: values.get(disk.free) }));
     const total = outer.reduce((sum, item) => sum + (item.value ?? 0), 0);
