@@ -3,7 +3,7 @@
   "name": "Disk usage",
   "id": "yousufbasir-diskusage-app",
   "info": {
-    "description": "Settings for the disk usage chart on the home dashboard: categories, colours and folders.",
+    "description": "Settings for the disk usage chart: categories, colours, folders and additional disks.",
     "author": {
       "name": "Yousuf Basir"
     },
@@ -15,7 +15,7 @@
       "small": "img/logo.svg",
       "large": "img/logo.svg"
     },
-    "version": "1.0.0",
+    "version": "1.0.1",
     "updated": "2026-12-08"
   },
   "includes": [

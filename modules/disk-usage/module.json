@@ -2,6 +2,7 @@
   "id": "disk-usage",
   "name": "Disk usage",
   "plugin": "yousufbasir-diskusage-app",
+  "panelPlugin": "yousufbasir-diskrings-panel",
   "port": 3044,
   "runAs": "root",
   "command": [
@@ -11,6 +12,7 @@
   "env": {
     "HOST_ROOT": "/",
     "SETTINGS_FILE": "{data}/settings.json",
+    "DISK_SOURCES_FILE": "{secrets}/disk-sources.json",
     "DASHBOARD_FILE": "{runtime}/dashboards/disk-usage/system-storage.json",
     "DISABLED_MODULES": "{env:DISABLED_MODULES}"
   },

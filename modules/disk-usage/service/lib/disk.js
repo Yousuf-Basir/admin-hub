@@ -2,6 +2,7 @@
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { sourceId } from './additional.js';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 const MAC = process.platform === 'darwin';
@@ -13,6 +14,7 @@ export const DEFAULTS = {
   otherColor: '#eab308',
   freeColor: '#ffffff',
   scanMinutes: 30,
+  additionalDisks: [],
   network: { interface: MAC ? 'en0' : 'eth0', speedMbps: 1000 },
 };
 
@@ -48,7 +50,17 @@ export function validate(input) {
   if (!/^[A-Za-z0-9._:-]{1,32}$/.test(s.network.interface)) throw bad('Network interface name looks wrong (e.g. eth0, ens3)');
   s.network.speedMbps = Number(s.network.speedMbps);
   if (!(s.network.speedMbps > 0 && s.network.speedMbps <= 400000)) throw bad('Network speed must be in Mbps, e.g. 1000');
-  return { categories: s.categories, otherColor: s.otherColor.toLowerCase(), freeColor: s.freeColor.toLowerCase(), scanMinutes: s.scanMinutes, network: s.network };
+  if (!Array.isArray(s.additionalDisks) || s.additionalDisks.length > 4) throw bad('Up to four additional disks');
+  const sources = new Set();
+  const additionalDisks = s.additionalDisks.map((disk) => {
+    const name = String(disk?.name ?? '').trim(), source = String(disk?.source ?? ''), color = String(disk?.color ?? '');
+    if (!name || name.length > 40 || /[\x00-\x1f]/.test(name)) throw bad('Each additional disk needs a name (up to 40 characters)');
+    if (!sourceId.test(source) || sources.has(source)) throw bad('Select a different approved source for each additional disk');
+    if (!COLOR.test(color)) throw bad('Additional disk colours must look like #22c55e');
+    sources.add(source);
+    return { name, source, color: color.toLowerCase() };
+  });
+  return { categories: s.categories, otherColor: s.otherColor.toLowerCase(), freeColor: s.freeColor.toLowerCase(), scanMinutes: s.scanMinutes, network: s.network, additionalDisks };
 }
 
 export function createSettings(file) {
@@ -142,6 +154,17 @@ export function dashboard(settings, base, disabled = new Set()) {
     ...settings.categories.map((c) => `${c.name} = ${c.paths.join(', ')}.`),
     `Hardlinked files count once. Other = remaining used space plus change since the last scan. Category sizes refresh every ${settings.scanMinutes} minutes; Free space is live.`,
   ].join(' ');
+  if (settings.additionalDisks.length) {
+    pie.type = 'yousufbasir-diskrings-panel';
+    const outer = pie.targets.map(({ refId, legendFormat }, i) => ({ refId, name: legendFormat, color: pie.fieldConfig.overrides[i].properties[0].value.fixedColor }));
+    const rings = settings.additionalDisks.map(({ name, source, color }, i) => {
+      const used = ref(14 + i * 2), free = ref(15 + i * 2);
+      pie.targets.push(q(used, `hub_additional_disk_used_bytes{source="${source}"}`, `${name} used`), q(free, `hub_additional_disk_available_bytes{source="${source}"}`, `${name} available`));
+      return { name, used, free, color };
+    });
+    pie.options = { outer, rings };
+    pie.description += ' Inner rings show used and available space for each additional filesystem independently.';
+  }
   // Shortcuts to the pages that act on what this dashboard shows (top bar and the donut's link menu).
   const link = (title, url, icon) => ({ title, url, icon, type: 'link', asDropdown: false, includeVars: false, keepTime: false, targetBlank: false, tooltip: '', tags: [] });
   const on = (m) => !disabled.has(m);

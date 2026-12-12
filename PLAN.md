@@ -6,7 +6,7 @@
 2. Media cleanup page (replaced and deleted the old Disk Manager).
 3. Vault page + Hermes MCP + AI note formatting; eNote data imported.
 4. Packaging: one modular Compose project with init, bridge network, module template; settings pages for
-   Disk usage (categories, colours, folders, scan interval, network gauge) and Media cleanup (folders, app keys).
+   Disk usage (categories, colours, folders, scan interval, network gauge, additional filesystem rings) and Media cleanup (folders, app keys).
 
 ## Next
 

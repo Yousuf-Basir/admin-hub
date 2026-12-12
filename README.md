@@ -113,7 +113,7 @@ which run fixed commands with argument lists (no shell with user input), refuse 
 | `backup` | Backup | Encrypted daily backup of data, secrets and hub.env to your Google Drive (`drive.file` scope), keeps the newest N |
 | `hosted-apps` | Hosted apps | Sites from nginx (plus manual URLs): up/down, response time, TLS expiry, uptime, serving process; PM2 / Docker / systemd (Linux) / launchd (macOS) with start/stop/restart; Projects |
 | `disk-cleanup` | Disk cleanup | Scheduled, previewed cleanup rules (Docker images/cache/volumes, tool caches and old versions, logs, old files, inactive `node_modules`) |
-| `disk-usage` | Disk usage | Disk chart categories (name, colour, folders), scheduled `du` scans, generates the home dashboard |
+| `disk-usage` | Disk usage | Disk chart categories, additional filesystem rings, scheduled `du` scans, generates the home dashboard |
 | `media-cleanup` | Media Manager | Search and download through Radarr/Sonarr, downloads view, delete titles across qBittorrent, Radarr, Sonarr, Jellyfin, Seerr and disk |
 | `vault` | Vault | Encrypted credential store; optional AI formatting of pasted notes; MCP server for AI agents |
 
@@ -129,6 +129,21 @@ Settings: the folders that hold media (only files inside them can be deleted), t
 same folder (e.g. `/data` inside their containers), and each app's address and key (empty = not used), e.g.
 `http://127.0.0.1:7878` for Radarr. Runs as the owner of `MEDIA_DIR` (default `/srv/media-data`; `--media-dir`).
 Every deletion and download is logged to `data/media-cleanup/deletions.jsonl` and triggers a Disk usage rescan.
+
+### Additional disks on the home chart
+
+The local root disk stays on the outer ring. **Disk usage → Additional disks** adds up to four thinner inner rings, each showing used and available space for one filesystem. No extra panels are created.
+
+A host operator first registers approved sources in the root-owned `secrets/disk-sources.json` under the hub state directory (mode `0600`), for example:
+
+```json
+{
+  "data-volume": { "mount": "/mnt/data" },
+  "remote-root": { "host": "storage-ssh-alias", "mount": "/" }
+}
+```
+
+Use exact mountpoints. Remote sources require an existing key-only OpenSSH alias and trusted host key for the account running the Disk usage module (root on native installs). The collector runs read-only `df` over SSH; no remote exporter or public metrics port is needed. Restart `disk-usage` after changing the approved file, then select the sources and save in Grafana. Unreachable or unmounted filesystems are shown without a current reading.
 
 **Search** (Radarr/Sonarr lookup; changes nothing): **Download best <profile>**, **Choose a release** (every release
 with Radarr/Sonarr's rejection reasons, one marked Recommended: 1080p > 720p > 2160p, no remux/disc images, at least

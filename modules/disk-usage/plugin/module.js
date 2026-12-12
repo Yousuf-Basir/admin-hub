@@ -59,14 +59,20 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
     var _m = useState(null), msg = _m[0], setMsg = _m[1];
     var _b = useState(false), busy = _b[0], setBusy = _b[1];
     var _k = useState(null), picking = _k[0], setPicking = _k[1];
+    var _d = useState(null), sources = _d[0], setSources = _d[1];
     function refresh() { call('GET', '/status').then(setStatus, function () {}); }
     useEffect(function () {
       call('GET', '/settings').then(function (r) { setS(r.settings); }, function (e) { setMsg({ severity: 'error', title: e.message }); });
+      call('GET', '/disk-sources').then(function (r) { setSources(r.sources); }, function () { setSources([]); });
       refresh();
       var t = setInterval(refresh, 5000);
       return function () { clearInterval(t); };
     }, []);
     if (!s) return h(runtime.PluginPage, null, msg ? h(ui.Alert, msg) : h(ui.LoadingPlaceholder, { text: 'Loading…' }));
+    var disks = s.additionalDisks || [];
+    var choices = (sources || []).filter(function (id) { return !disks.some(function (d) { return d.source === id; }); });
+    function setDisks(next) { setS(Object.assign({}, s, { additionalDisks: next })); }
+    function setDisk(i, key, value) { setDisks(disks.map(function (d, j) { return i === j ? Object.assign({}, d, { [key]: value }) : d; })); }
     function setCat(i, k, v) { var c = s.categories.slice(); c[i] = Object.assign({}, c[i]); c[i][k] = v; setS(Object.assign({}, s, { categories: c })); }
     function move(i, d) { var c = s.categories.slice(), x = c[i]; c[i] = c[i + d]; c[i + d] = x; setS(Object.assign({}, s, { categories: c })); }
     function save() {
@@ -104,6 +110,22 @@ define(['react', '@grafana/data', '@grafana/ui', '@grafana/runtime', 'rxjs'], fu
             h(ui.Button, { size: 'sm', variant: 'secondary', fill: 'text', icon: 'plus', onClick: function () { setPicking(i); } }, 'Add folder')));
       }),
       h(ui.Button, { variant: 'secondary', icon: 'plus', onClick: function () { setS(Object.assign({}, s, { categories: s.categories.concat([{ name: 'New category', color: '#a855f7', paths: [] }]) })); } }, 'Add category'),
+      h('h3', { style: { marginTop: 24 } }, 'Additional disks'),
+      h('p', { style: st.muted }, 'Show up to four additional filesystems as thin inner rings. Each ring shows its own used and available space.'),
+      disks.map(function (disk, i) {
+        return h('div', { key: i, style: st.card }, h('div', { style: st.row },
+          h(ColorInput, { st: st, label: 'Used-space colour for ' + disk.name, value: disk.color, onChange: function (v) { setDisk(i, 'color', v); } }),
+          h('div', { style: { flex: '1 1 200px' } }, h(ui.Field, { label: 'Disk name', style: { margin: 0 } },
+            h(ui.Input, { 'aria-label': 'Disk name ' + (i + 1), value: disk.name, maxLength: 40, onChange: function (e) { setDisk(i, 'name', e.currentTarget.value); } }))),
+          h('div', { style: { flex: '1 1 170px' } }, h(ui.Field, { label: 'Approved source', style: { margin: 0 } },
+            h(ui.Select, { 'aria-label': 'Approved disk source ' + (i + 1), value: disk.source,
+              options: [disk.source].concat(choices).map(function (id) { return { value: id, label: id }; }),
+              onChange: function (v) { if (v) setDisk(i, 'source', v.value); } }))),
+          h(ui.IconButton, { name: 'trash-alt', tooltip: 'Remove disk', onClick: function () { setDisks(disks.filter(function (_, j) { return i !== j; })); } })));
+      }),
+      h(ui.Button, { variant: 'secondary', icon: 'plus', disabled: !choices.length || disks.length >= 4,
+        onClick: function () { setDisks(disks.concat([{ name: choices[0], source: choices[0], color: ['#a855f7', '#06b6d4', '#f97316', '#ec4899'][disks.length] }])); } }, 'Add disk'),
+      sources && !sources.length ? h('p', { style: st.small }, 'No approved disk sources are configured on the host.') : null,
       h('h3', { style: { marginTop: 24 } }, 'Chart'),
       h('div', { style: st.card }, h('div', { style: st.row },
         h(ui.Field, { label: 'Other', style: { margin: 0 } }, h(ColorInput, { st: st, label: 'Colour of Other', value: s.otherColor, onChange: function (v) { setS(Object.assign({}, s, { otherColor: v })); } })),
