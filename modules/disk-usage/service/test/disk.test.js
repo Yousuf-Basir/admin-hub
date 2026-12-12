@@ -44,11 +44,15 @@ test('scan sums categories with one du, counts hardlinks once, and reports missi
 test('dashboard follows the settings: slices, colours and network interface', () => {
   const s = validate({ categories: [{ name: 'Media', color: '#22c55e', paths: ['/m'] }], otherColor: '#eab308', freeColor: '#ffffff', network: { interface: 'ens3', speedMbps: 100 } });
   const d = dashboard(s, base);
-  const pie = d.panels[3];
+  const [pie, cpu, ram, net] = d.panels;
+  assert.deepEqual(d.panels.map((p) => p.id), [4, 1, 2, 3]);
+  assert.deepEqual(d.panels.map((p) => p.gridPos.y), [0, 13, 13, 13]);
+  assert.match(cpu.targets[0].expr, /irate\(node_cpu_seconds_total\{job="node-fast",mode!~"idle\|iowait"/);
+  assert.match(ram.targets[0].expr, /node_memory_Shmem_bytes\{job="node-fast"\}/);
   assert.deepEqual(pie.targets.map((t) => t.legendFormat), ['Media', 'Other', 'Free space']);
   assert.deepEqual(pie.fieldConfig.overrides.map((o) => o.properties[0].value.fixedColor), ['#22c55e', '#eab308', '#ffffff']);
-  assert.ok(d.panels[2].targets.every((t) => t.expr.includes('device="ens3"')));
-  assert.equal(d.panels[2].fieldConfig.defaults.max, 100e6);
+  assert.ok(net.targets.every((t) => t.expr.startsWith('irate(') && t.expr.includes('device="ens3",job="node-fast"')));
+  assert.equal(net.fieldConfig.defaults.max, 100e6);
   assert.equal(d.uid, 'system-storage');
   assert.deepEqual(d.links.map((l) => [l.title, l.url]), [['Hosted apps', '/d/hosted-apps'], ['Media Manager', '/a/yousufbasir-mediacleanup-app'], ['Disk usage settings', '/a/yousufbasir-diskusage-app']]);
   assert.equal(pie.links[0].title, 'Media Manager');
@@ -77,7 +81,7 @@ test('API: token required for settings, saving rewrites the dashboard and rescan
   assert.equal(put.status, 200);
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(scans >= 1);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'dash.json'), 'utf8')).panels[3].targets[0].legendFormat, 'Data');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'dash.json'), 'utf8')).panels[0].targets[0].legendFormat, 'Data');
   assert.match((await call('GET', '/metrics', { tok: '' })).body, /category="Data"\} 42/);
   assert.deepEqual((await call('GET', '/api/folders?path=/data')).body.folders, ['x']);
   assert.equal((await call('GET', '/api/folders?path=/../../etc')).body.path, '/etc', 'paths stay inside the host root');

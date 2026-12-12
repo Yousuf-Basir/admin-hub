@@ -26,8 +26,8 @@ test('approved disks persist and appear as rings in the existing panel; failed s
   assert.equal(createSettings(config).get().additionalDisks[0].source, 'secondary');
   const d = JSON.parse(fs.readFileSync(dashboardFile));
   assert.equal(d.panels.length, 4);
-  assert.equal(d.panels[3].type, 'yousufbasir-diskrings-panel');
-  assert.equal(d.panels[3].options.rings[0].name, 'Secondary disk');
+  assert.equal(d.panels[0].type, 'yousufbasir-diskrings-panel');
+  assert.equal(d.panels[0].options.rings[0].name, 'Secondary disk');
   assert.equal((await call('/api/disk-sources')).status, 401);
   assert.deepEqual(await (await call('/api/disk-sources', { headers: { 'X-Module-Token': 'fixture' } })).json(), { sources: ['secondary'] });
   await app.pollDisks();

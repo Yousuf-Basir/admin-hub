@@ -8,7 +8,7 @@
     "storage"
   ],
   "timezone": "browser",
-  "refresh": "30s",
+  "refresh": "5s",
   "time": {
     "from": "now-15m",
     "to": "now"
@@ -18,7 +18,7 @@
       "id": 1,
       "type": "gauge",
       "title": "CPU",
-      "description": "Share of all CPU cores busy, averaged over the last 2 minutes.",
+      "description": "Combined utilization across all logical CPUs, from the latest two samples (~2 seconds). Excludes idle and I/O wait, matching the default Linux htop meter calculation.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -36,7 +36,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[2m])))",
+          "expr": "clamp_max(100 * sum(irate(node_cpu_seconds_total{job=\"node-fast\",mode!~\"idle|iowait\"}[10s])) / (sum(irate(node_cpu_seconds_total{job=\"node-fast\"}[10s])) > 0), 100)",
           "legendFormat": "CPU",
           "instant": true,
           "range": false
@@ -91,7 +91,7 @@
       "id": 2,
       "type": "gauge",
       "title": "RAM",
-      "description": "Memory in use, excluding reclaimable cache.",
+      "description": "Physical RAM used, excluding buffers and filesystem cache but including shared memory. Linux uses the htop memory bar calculation; macOS uses the native inactive and purgeable memory counters. Swap is separate.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -109,7 +109,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * (1 - (node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"} or (node_memory_free_bytes{job=\"node\"} + node_memory_inactive_bytes{job=\"node\"} + node_memory_purgeable_bytes{job=\"node\"}) / node_memory_total_bytes{job=\"node\"}))",
+          "expr": "clamp(100 * (((node_memory_MemTotal_bytes{job=\"node-fast\"} - (node_memory_MemFree_bytes{job=\"node-fast\"} + node_memory_Buffers_bytes{job=\"node-fast\"} + node_memory_Cached_bytes{job=\"node-fast\"} + node_memory_SReclaimable_bytes{job=\"node-fast\"})) >= 0 or (node_memory_MemTotal_bytes{job=\"node-fast\"} - node_memory_MemFree_bytes{job=\"node-fast\"})) + node_memory_Shmem_bytes{job=\"node-fast\"}) / node_memory_MemTotal_bytes{job=\"node-fast\"}, 0, 100) or clamp(100 * (1 - (node_memory_free_bytes{job=\"node-fast\"} + node_memory_inactive_bytes{job=\"node-fast\"} + node_memory_purgeable_bytes{job=\"node-fast\"}) / node_memory_total_bytes{job=\"node-fast\"}), 0, 100)",
           "legendFormat": "RAM",
           "instant": true,
           "range": false
@@ -164,7 +164,7 @@
       "id": 3,
       "type": "gauge",
       "title": "Network",
-      "description": "Public interface (eth0) traffic, averaged over 2 minutes, per direction. Scale assumes a 1 Gbps port; the virtual NIC does not report its speed.",
+      "description": "Receive and transmit rates in bits per second, from the latest two samples.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -182,7 +182,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(node_network_receive_bytes_total{device=\"$IFACE\",job=\"node\"}[2m]) * 8",
+          "expr": "irate(node_network_receive_bytes_total{device=\"$IFACE\",job=\"node-fast\"}[10s]) * 8",
           "legendFormat": "In",
           "instant": true,
           "range": false
@@ -193,7 +193,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(node_network_transmit_bytes_total{device=\"$IFACE\",job=\"node\"}[2m]) * 8",
+          "expr": "irate(node_network_transmit_bytes_total{device=\"$IFACE\",job=\"node-fast\"}[10s]) * 8",
           "legendFormat": "Out",
           "instant": true,
           "range": false

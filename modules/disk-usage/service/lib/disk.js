@@ -135,13 +135,16 @@ export function metrics(result) {
 // Home dashboard: CPU/RAM/network gauges + a donut with one slice per category, Other and Free.
 export function dashboard(settings, base, disabled = new Set(), quotaSources = {}) {
   const d = structuredClone(base);
+  const [cpu, ram, net, pie] = d.panels;
   const mbps = settings.network.speedMbps * 1e6;
-  const net = d.panels[2];
   net.targets = net.targets.map((t) => ({ ...t, expr: t.expr.replace('$IFACE', settings.network.interface) }));
   net.title = `Network (${settings.network.interface})`;
+  net.description = `${settings.network.interface} receive and transmit rates in bits per second, from the latest two samples (~2 seconds). Gauge scale: configured ${settings.network.speedMbps} Mbps per direction, not measured line speed.`;
   Object.assign(net.fieldConfig.defaults, { max: mbps });
   net.fieldConfig.defaults.thresholds.steps = [{ color: 'green', value: null }, { color: '#EAB839', value: 0.7 * mbps }, { color: 'red', value: 0.9 * mbps }];
-  const pie = d.panels[3];
+  pie.gridPos.y = 0;
+  d.panels = [pie];
+  let resourceY = pie.gridPos.h;
   const fs_ = 'job="node",mountpoint="/"';
   const q = (refId, expr, legend) => ({ refId, datasource: { type: 'prometheus', uid: 'prometheus' }, expr, legendFormat: legend, instant: true, range: false });
   const ref = (i) => String.fromCharCode(65 + i);
@@ -191,6 +194,8 @@ export function dashboard(settings, base, disabled = new Set(), quotaSources = {
       gridPos: { x: 0, y: pie.gridPos.y + pie.gridPos.h, w: 24, h: 12 }, targets, options: { quota },
       description: 'Colored arcs are used quota; light gray is remaining. Reset times are in Bangladesh time. Missing windows are not estimated.',
       links: [{ title: 'AI usage settings', url: '/a/yousufbasir-diskusage-app#ai-usage-limits' }] });
+    resourceY += d.panels.at(-1).gridPos.h;
   }
+  for (const panel of [cpu, ram, net]) { panel.gridPos.y = resourceY; d.panels.push(panel); }
   return d;
 }

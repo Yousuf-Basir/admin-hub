@@ -11,8 +11,10 @@ test('dashboard keeps existing panels and puts selected quotas in one new panel'
   assert.throws(() => validate({ quotaSources: ['codex', 'codex'] }), /distinct/);
   const panels = dashboard(validate({ quotaSources: ['codex', 'claude'] }), base, new Set(), { codex: { label: 'Codex' }, claude: { label: 'Claude Code' } }).panels;
   assert.equal(panels.length, 5);
-  assert.deepEqual(panels[4].options.quota.map((t) => t.name), ['Codex', 'Claude Code']);
-  assert.equal(panels[4].targets.length, 12);
+  assert.deepEqual(panels.map((p) => p.id), [4, 5, 1, 2, 3]);
+  assert.deepEqual(panels[1].options.quota.map((t) => t.name), ['Codex', 'Claude Code']);
+  assert.equal(panels[1].targets.length, 12);
+  assert.deepEqual(panels.map((p) => p.gridPos.y), [0, 13, 25, 25, 25]);
 });
 test('Claude reads only account-wide windows, distinguishes a missing session, and handles year rollover', () => {
   const s = 'Current week (all models)\n █ 99% used\n Resets Jan 1, 8pm (UTC)\nCurrent week (Fable)\n 71% used';
