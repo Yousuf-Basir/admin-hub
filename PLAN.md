@@ -19,6 +19,9 @@
 
 ## Future modules
 
+- **Workflows** (planning since 2026-12-14, no code): chat requests → tracked tasks → AI or manual work in a
+  workspace → tracker sync → report. Design in `docs/workflows/`.
+
 
 ## Phase: native install, no Docker (planned 2026-12-10; done 2026-12-11)
 
