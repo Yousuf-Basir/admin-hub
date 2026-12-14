@@ -70,8 +70,10 @@ None yet.
 
 ## 7. Status
 
-- 2026-12-14: Concept, architecture proposal and MVP plan written. **No code.** Waiting for the owner's answers to §9.
-- Implementation gate: the owner approves the MVP scope in [docs/mvp-plan.md](docs/mvp-plan.md).
+- 2026-12-14: Concept, architecture proposal and MVP plan written. **No code.**
+- **2026-12-14: Paused by the owner.** Keep this folder as it is. No work until the owner explicitly resumes it.
+- On resume: review [docs/open-questions.md](docs/open-questions.md) with the owner first (all 14 are unanswered),
+  record the answers in §3, then get approval for the MVP scope in [docs/mvp-plan.md](docs/mvp-plan.md).
 
 ## 8. Pitfalls
 

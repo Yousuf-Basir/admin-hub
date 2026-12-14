@@ -19,7 +19,7 @@
 
 ## Future modules
 
-- **Workflows** (planning since 2026-12-14, no code): chat requests → tracked tasks → AI or manual work in a
+- **Workflows** (planned 2026-12-14, paused the same day by the owner, no code): chat requests → tracked tasks → AI or manual work in a
   workspace → tracker sync → report. Design in `docs/workflows/`.
 
 
