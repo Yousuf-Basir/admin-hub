@@ -9,11 +9,16 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
   const dhakaDate = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', month: 'short', day: 'numeric' });
   const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-  function resetLabel(reset, now) {
+  function resetLabel(reset, now, weekly) {
     const minutes = Math.ceil((reset - now) / 60);
     if (minutes <= 0) return 'Resets now';
     if (minutes < 60) return `Resets in ${minutes}m`;
-    if (minutes <= 180) {
+    if (weekly && reset - now >= 86400) {
+      const hours = Math.floor((reset - now) / 3600);
+      const days = Math.floor(hours / 24), rest = hours % 24;
+      return `Resets in ${days} day${days === 1 ? '' : 's'}${rest ? ` ${rest}h` : ''}`;
+    }
+    if (weekly || minutes <= 180) {
       const hours = Math.floor(minutes / 60), rest = minutes % 60;
       return `Resets in ${hours}h${rest ? ` ${rest}m` : ''}`;
     }
@@ -60,7 +65,7 @@ define(['react', '@grafana/data', '@grafana/ui'], function (React, grafana, ui) 
           windows.map((w) => h('div', { key: w.label, style: { marginBottom: 4 } },
             h('span', { style: { display: 'inline-block', verticalAlign: 'middle', width: 8, height: 8, marginRight: 6, borderRadius: '50%', background: w.color } }),
             h('strong', null, w.label), ' · ', w.detail ?? (w.remaining === null ? 'No current reading' : `${Number(w.remaining.toFixed(1))}% remaining`),
-            w.remaining !== null && w.reset !== undefined ? h('div', { style: { color: muted, fontSize: 12 }, title: `${dhakaExact.format(w.reset * 1000)} (Bangladesh time)` }, resetLabel(w.reset, now)) : null)));
+            w.remaining !== null && w.reset !== undefined ? h('div', { style: { color: muted, fontSize: 12 }, title: `${dhakaExact.format(w.reset * 1000)} (Bangladesh time)` }, resetLabel(w.reset, now, w.name === 'weekly')) : null)));
       }));
   }
 

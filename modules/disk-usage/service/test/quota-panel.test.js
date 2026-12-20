@@ -26,12 +26,20 @@ function render(tool, inputs) {
   return { circles: nodes.filter(({ tag }) => tag === 'circle'), text: text.join(' ') };
 }
 
-test('colored arcs show used quota and gray is the remaining portion; reset times use Dhaka', () => {
+test('colored arcs show used quota and gray is the remaining portion; reset labels show remaining time', () => {
   const r = render(tool, { A: 82, B: now / 1000 + 3600, C: now / 1000, D: 100, E: Date.UTC(2026, 11, 14, 10) / 1000, F: now / 1000 });
   assert.deepEqual(r.circles.map(({ props }) => [props.stroke, props.strokeDasharray]), [['#e5e7eb', undefined], ['#56b7ee', '18 82'], ['#e5e7eb', undefined]]);
   assert.match(r.text, /82% remaining/);
   assert.match(r.text, /Resets in 1h/);
-  assert.match(r.text, /Resets Monday 4PM/);
+  assert.match(r.text, /Resets in 1 day 20h/);
+});
+
+test('weekly reset shows time remaining rather than an ambiguous weekday', () => {
+  const seconds = now / 1000;
+  for (const [hours, label] of [[152, '6 days 8h'], [168, '7 days'], [24, '1 day'], [8, '8h']]) {
+    const r = render(tool, { D: 100, E: seconds + hours * 3600, F: seconds });
+    assert.ok(r.text.includes(`Resets in ${label}`), r.text);
+  }
 });
 
 test('omit an absent 5-hour window for a configured no-limit tool, but keep genuine missing readings on other plans', () => {

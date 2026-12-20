@@ -1,5 +1,8 @@
 # Plan
 
+## Done (2026-12-20)
+- Show weekly AI resets as countdowns instead of ambiguous weekdays.
+
 ## Done (2026-12-08)
 
 1. System monitoring: Grafana, Prometheus, Node Exporter; passkey sign-in (Pocket ID).
