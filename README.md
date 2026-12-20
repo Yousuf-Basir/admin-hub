@@ -128,6 +128,8 @@ which run fixed commands with argument lists (no shell with user input), refuse 
 Settings: the folders that hold media (only files inside them can be deleted), the path the media apps use for the
 same folder (e.g. `/data` inside their containers), and each app's address and key (empty = not used), e.g.
 `http://127.0.0.1:7878` for Radarr. Runs as the owner of `MEDIA_DIR` (default `/srv/media-data`; `--media-dir`).
+Linux SSHFS: optional `/run/admin-hub-media/allocation.json` with `{root,created,rows}` (resolved local root, epoch milliseconds, rows of `[relativePath,size,mtimeSeconds,dev,ino,nlink,blocks512]`) corrects hardlink accounting. Refresh within two minutes; unmatched files use local stats.
+
 Every deletion and download is logged to `data/media-cleanup/deletions.jsonl` and triggers a Disk usage rescan.
 
 ### AI usage limits

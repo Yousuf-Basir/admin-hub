@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { inodeKey } from './fsguard.js';
 
@@ -114,6 +115,19 @@ export async function buildInventory(src, fsg) {
     }
   }
 
+  // SSHFS can assign different inode numbers to two names for one remote file.
+  // Only adjust allocation, never grouping, path checks or deletion identities.
+  if (process.platform === 'linux') {
+    try {
+      const snapshot = JSON.parse(await readFile('/run/admin-hub-media/allocation.json', 'utf8'));
+      const age = Date.now() - snapshot.created;
+      if (snapshot.root === fsg.root && age >= 0 && age < 120000) {
+        applyAllocation(entities.flatMap(e => e.files), fsg.root, snapshot.rows);
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') console.warn('Media allocation snapshot unavailable');
+    }
+  }
   return group(entities, src, fsg);
 }
 
@@ -190,10 +204,25 @@ function group(entities, src, fsg) {
 
 // Unique allocated bytes of a file set, and how much of it would actually be
 // freed: an inode is only freed when every one of its names is in the set.
+export function applyAllocation(files, root, rows) {
+  const index = new Map(rows.map(([name, ...stat]) => [name, stat]));
+  for (const f of files) {
+    const stat = index.get(path.relative(root, f.path));
+    if (!stat || stat.length !== 6 || !stat.every(Number.isSafeInteger)) continue;
+    const [size, modified, dev, ino, nlink, blocks] = stat;
+    if (size !== f.size || modified !== Math.floor(f.mtimeMs / 1000) || nlink < 1 || blocks < 0) continue;
+    f.allocationKey = `remote:${dev}:${ino}`;
+    f.blocks = blocks;
+    f.nlink = nlink;
+  }
+}
+
+export const allocationKey = f => f.allocationKey ?? inodeKey(f);
+
 export function measure(files) {
   const inodes = new Map();
   for (const f of files) {
-    const k = inodeKey(f);
+    const k = allocationKey(f);
     const v = inodes.get(k) ?? { bytes: f.blocks * 512, nlink: f.nlink, names: 0 };
     v.names++;
     inodes.set(k, v);

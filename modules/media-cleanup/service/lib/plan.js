@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { inodeKey } from './fsguard.js';
-import { measure, fingerprint } from './inventory.js';
+import { allocationKey, measure, fingerprint } from './inventory.js';
 
 const VIDEO = /\.(mkv|mp4|avi|m4v|mov|wmv|mpg|mpeg|ts|m2ts|webm|iso)$/i;
 export const PLAN_TTL_MS = 5 * 60 * 1000;
@@ -44,7 +44,7 @@ export async function itemDetail(item, ctx) {
   return {
     seasons: [...seasons].sort((a, b) => a[0] - b[0]).map(([season, eps]) => ({ season, episodes: eps.sort((a, b) => a.episode - b.episode) })),
     downloads,
-    files: item.files.map((f) => ({ path: ctx.fsg.display(f.path), sizeBytes: f.blocks * 512, sharedOutside: f.nlink > item.files.filter((g) => inodeKey(g) === inodeKey(f)).length })),
+    files: item.files.map((f) => ({ path: ctx.fsg.display(f.path), sizeBytes: f.blocks * 512, sharedOutside: f.nlink > item.files.filter((g) => allocationKey(g) === allocationKey(f)).length })),
   };
 }
 

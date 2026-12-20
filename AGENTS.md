@@ -30,6 +30,7 @@ the owner keeps them in a private repo (`SERVER.md` there). If such a file is av
 - AI usage limits are optional on the home dashboard: color is used, pale gray is remaining, and weekly resets show countdowns with exact Bangladesh time on hover. Read-only polls run every five minutes. Approved sources for plans without a 5-hour cap can omit that unavailable ring; missing or stale readings never imply zero or full allowance.
 - Home dashboard order is Disk usage, AI usage (when configured), then CPU/RAM/Network. Resource gauges refresh every five seconds from a filtered two-second Node Exporter scrape; Linux CPU and RAM follow htop’s default summary calculations.
 - OpenRouter uses a Vault reference and read-only key and credits endpoints. Display account credits separately from the active USD key cap. Keep the key budget visible if credits access is denied; never substitute lifetime spend for spending in a resetting window.
+- Remote allocation metadata is for size estimates only; never use it to group titles or select paths for deletion.
 - Media cleanup (page "Media Manager") deletes titles everywhere (qBittorrent + data, Radarr/Sonarr, Jellyfin, Seerr,
   disk); Search adds titles through Radarr/Sonarr (library import), not direct qBittorrent; Downloads shows the queue.
 - Vault: own encrypted SQLite, Grafana page, MCP for agents (audit name from `--agent`/`VAULT_AGENT`/clientInfo),

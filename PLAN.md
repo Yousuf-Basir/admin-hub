@@ -1,6 +1,7 @@
 # Plan
 
 ## Done (2026-12-20)
+- Count remote hardlinks once in Media Manager using server allocation metadata.
 - Show weekly AI resets as countdowns instead of ambiguous weekdays.
 
 ## Done (2026-12-08)
