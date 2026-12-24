@@ -68,7 +68,7 @@ export function parseCodex(result) {
 }
 
 function resetUtc(text, now) {
-  const m = text.match(/^Resets\s+(?:([A-Za-z]{3})\s+(\d{1,2}),?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\((?:UTC|GMT)\)$/i);
+  const m = text.match(/^Resets\s+(?:([A-Za-z]{3})\s+(\d{1,2}),?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\((?:UTC|GMT)\)(?:\s*·.*)?$/i);
   if (!m) return null;
   const [, mon, day, h, min, ap] = m;
   if (+h > (ap ? 12 : 23) || (ap && +h < 1) || +(min ?? 0) > 59 || (mon && !months.includes(mon.toLowerCase()))) return null;
@@ -86,7 +86,7 @@ export function parseClaude(screen, now = Date.now()) {
   for (const raw of screen.split('\n')) {
     const line = raw.trim();
     if (/^Current session\s*$/i.test(line)) { key = 'session'; continue; }
-    if (/^Current week \(all models\)\s*$/i.test(line)) { key = 'weekly'; continue; }
+    if (/^Current week \(all models\)\s*(?:·.*)?$/i.test(line)) { key = 'weekly'; continue; }
     if (/^(Current |Usage credits|Extra usage|Esc to)/i.test(line)) key = null;
     if (!key) continue;
     const percent = line.match(/(\d+(?:\.\d+)?)\s*%\s*(used|left|remaining)\s*$/i);

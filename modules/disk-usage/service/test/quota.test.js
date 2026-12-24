@@ -31,3 +31,12 @@ test('Codex windows follow duration and expired or stale data is not exported', 
   assert.doesNotMatch(quotaMetrics(['codex'], samples, now), /window="session"/);
   assert.equal(quotaMetrics(['codex'], samples, now + 30 * 60 * 1000), '');
 });
+
+test('parses Claude usage lines with promo and day suffixes', () => {
+  const screen = `Current week (all models) · Up to 2x
+  ████▌  67% used
+  Resets Dec 27, 8pm (UTC) · day 4 of 7
+  Current week (Fable)
+  65% used`;
+  assert.deepEqual(parseClaude(screen, Date.UTC(2026, 11, 24)), { weekly: { remaining: 33, reset: Date.UTC(2026, 11, 27, 20) / 1000 } });
+});
