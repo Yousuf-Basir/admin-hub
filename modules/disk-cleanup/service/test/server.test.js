@@ -56,7 +56,9 @@ test('API: token required, manual rules need a selection, a run deletes and is l
 });
 
 test('schedule: runs enabled rules once in the slot, not again the same day', async () => {
-  let now = new Date('2026-12-10T21:01:00Z'); // 03:01 Dhaka
+  // Relative to today: fixture ages are real file times, so a fixed date would expire.
+  const day = new Date().toISOString().slice(0, 10);
+  let now = new Date(`${day}T21:01:00Z`); // 03:01 Dhaka
   const { chrome, app, server, call } = await setup(() => now);
   try {
     app.tick(); await app.idle();
@@ -65,7 +67,7 @@ test('schedule: runs enabled rules once in the slot, not again the same day', as
     assert.equal(runs.length, 1);
     assert.equal(runs[0].trigger, 'schedule');
     assert.ok(!runs[0].results.some((r) => r.rule === 'node-modules'));
-    now = new Date('2026-12-10T21:30:00Z');
+    now = new Date(`${day}T21:30:00Z`);
     app.tick(); await app.idle();
     assert.equal((await call('GET', '/api/history')).body.runs.length, 1);
   } finally { app.stop(); server.close(); }
