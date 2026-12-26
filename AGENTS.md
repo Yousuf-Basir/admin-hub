@@ -53,7 +53,8 @@ the owner keeps them in a private repo (`SERVER.md` there). If such a file is av
 ## Status
 
 - Modules: backup, disk-cleanup, disk-usage, hosted-apps, media-cleanup, vault. Tests: `sudo scripts/test.sh`
-  (hubd 14, backup 4, disk-cleanup 18, disk-usage 6, hosted-apps 23, media-cleanup 28, vault 8).
+  (hubd 14, backup 4, disk-cleanup 18, disk-usage 6, hosted-apps 23, media-cleanup 30, vault 8).
+- Media cleanup tolerates files disappearing between lstat and unlink; keep final verification and changed-file guards intact.
 - Native install verified on Ubuntu 24.04 and Fedora 45 (systemd containers), macOS 26 arm64 (a real Mac mini) and in
   CI (ubuntu x86/arm, macOS): install, selftest, passkey sign-in through Pocket ID (OIDC flow with a one-time token),
   update, automatic rollback of a broken release (~30 s), manual rollback, backup/restore, uninstall/purge.

@@ -82,7 +82,8 @@ export async function executePlan(entry, ctx, onStep = () => {}) {
         let st;
         try { st = await fs.lstat(f.path); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
         if (!st.isFile() || st.dev !== f.dev || st.ino !== f.ino || st.size !== f.size || st.mtimeMs !== f.mtimeMs) throw new Error(`A file changed while deleting, stopped at ${fsg.display(f.path)}`);
-        await fs.unlink(f.path);
+        // A download or library app can finish deleting between lstat and unlink.
+        try { await fs.unlink(f.path); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
         removed++;
       }
       const dirs = new Set();

@@ -24,6 +24,24 @@ async function deleteViaApi(call, itemId, selection = { scope: 'all' }) {
   return { plan: plan.body.plan, job: await waitFor(call, started.body.job.id), token: plan.body.plan.token };
 }
 
+test('cleanup continues when another app wins the unlink race', async (t) => {
+  const { fx, state } = await movieWorld();
+  const call = caller(createApp({ token: TOKEN, fsg: fx.fsg, up: fakeStack(state, fx), auditFile: path.join(fx.root, 'audit.jsonl'), log: {} }), TOKEN);
+  const promises = (await import('node:fs/promises')).default;
+  const unlink = promises.unlink;
+  const spy = t.mock.method(promises, 'unlink', async (file) => {
+    await unlink(file); // Simulate the upstream deletion.
+    await unlink(file);
+  }, { times: 1 });
+  const { syncBuiltinESMExports } = await import('node:module');
+  syncBuiltinESMExports();
+  t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
+  const { job } = await deleteViaApi(call, 'radarr:1');
+  assert.equal(spy.mock.callCount(), 1);
+  assert.equal(job.status, 'complete', JSON.stringify(job));
+  assert.deepEqual(state.jfDeleted, ['j1']);
+});
+
 async function movieWorld() {
   const fx = await fixture();
   await fx.write('torrents/movies/Film.2020.mkv', 1 << 20);
